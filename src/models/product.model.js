@@ -49,7 +49,9 @@ const Product = sequelize.define('product', {
   quantity: {
     type: DataTypes.INTEGER,
   },
-  
+  weight: {
+    type: DataTypes.FLOAT,
+  },
 });
 
 sequelizePaginate.paginate(Product);

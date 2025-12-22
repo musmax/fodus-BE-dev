@@ -4,6 +4,7 @@ const createProduct = {
   body: Joi.object().keys({
     name: Joi.string().required(),
     description: Joi.string(),
+    weight: Joi.number(),
     availableColors: Joi.array().items(Joi.string()),
     availableSizes: Joi.array().items(Joi.string()),
     category: Joi.string().required(),
@@ -58,6 +59,7 @@ const updateProductById = {
     availableColors: Joi.array().items(Joi.string()),
     availableSizes: Joi.array().items(Joi.string()),
     availableQuantity: Joi.number(),
+    weight: Joi.number(),
     price: Joi.number(),
     discount: Joi.number(),
     category: Joi.string(),

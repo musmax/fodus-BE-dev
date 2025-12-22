@@ -18,9 +18,9 @@ try {
   association();
 
   // sync database
-  Product.sync({
-    alter: true,
-  });
+  // Product.sync({
+  //   alter: true,
+  // });
 
   // intit DB
   sequelize

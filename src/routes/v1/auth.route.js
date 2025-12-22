@@ -29,77 +29,6 @@ module.exports = router;
  *   description: Authentication
  */
 
-/**
- * @swagger
- * /auth/register:
- *   post:
- *     summary: Register as a school administrator
- *     tags: [Auth]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - firstName
- *               - username
- *               - lastName
- *               - phoneNumber
- *               - email
- *               - password
- *               - schoolObject
- *             properties:
- *               firstName:
- *                 type: string
- *               lastName:
- *                 type: string
- *               username:
- *                 type: string
- *               phoneNumber:
- *                 type: string  # or type: number if phoneNumber is a number
- *               email:
- *                 type: string
- *                 format: email
- *                 description: must be unique
- *               password:
- *                 type: string
- *                 format: password
- *                 minLength: 8
- *                 description: At least one number and one letter
- *               schoolObject:
- *                 type: object
- *                 properties:
- *                   schoolName:
- *                     type: string
- *                   address:
- *                     type: string
- *                   numberOfStudents:
- *                     type: string
- *                   numberOfEmployee:
- *                     type: string
- *             example:
- *               firstname: fake name
- *               lastname: fake name
- *               username: fakeUsername
- *               email: admin@example.com
- *               password: password1
- *     responses:
- *       "201":
- *         description: Created
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 user:
- *                   $ref: '#/components/schemas/User'
- *                 tokens:
- *                   $ref: '#/components/schemas/AuthTokens'
- *       "400":
- *         $ref: '#/components/responses/DuplicateEmail'
- */
-
 
 /**
  * @swagger
@@ -126,7 +55,7 @@ module.exports = router;
  *                 format: password
  *             example:
  *               email: admin@example.com
- *               password: password1
+ *               password: Securexxxxyyyy
  *     responses:
  *       "200":
  *         description: OK

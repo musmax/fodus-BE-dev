@@ -138,6 +138,7 @@ components:
         section: edibles
         isOutOfStock: false
         quantity: 10
+        weight: 100
         # availableQuantity: 10
         # discount: 0
         category: Computer Science
@@ -191,6 +192,7 @@ components:
         availableSizes: ["S", "M", "L"]
         section: edible
         quantity: 10
+        weight: 100
         availableQuantity: 10
         discount: 0
         category: Computer Science
