@@ -26,6 +26,7 @@ try {
   sequelize
     .sync({
       // alter: true,
+      // force: true,
       // logging: false,
     })
     .then(() => {

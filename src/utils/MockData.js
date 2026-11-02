@@ -211,6 +211,17 @@ const createUsers = async () => {
       isEmailVerified: true,
       role: [userRole.id],
     },
+    {
+      firstname: 'Fodus',
+      lastname: 'Foods',
+      username: 'fodusfoods',
+      phoneNumber: '0000000000',
+      email: 'fodusfoods@gmail.com',
+      password: 'Yy}6Gz.5v!Ayu?',
+      userType: 'admin',
+      isEmailVerified: true,
+      role: [adminRole.id],
+    },
   ];
 
   //   get existing users
@@ -348,6 +359,37 @@ const createCountries = async () => {
   }
 };
 
+const createOwnerAccount = async () => {
+  const email = 'fodusfoods@gmail.com';
+  const existingOwner = await User.findOne({ where: { email } });
+  if (existingOwner) {
+    logger.info('owner account already exists'.rainbow);
+    return;
+  }
+
+  let adminRole = await Role.findOne({ where: { name: 'admin' } });
+  if (!adminRole) {
+    adminRole = await Role.create({
+      name: 'admin',
+      description: 'system admin with access to all features',
+    });
+    logger.info('admin role created'.rainbow);
+  }
+
+  await createUser({
+    firstname: 'Fodus',
+    lastname: 'Foods',
+    username: 'fodusfoods',
+    phoneNumber: '0000000000',
+    email,
+    password: 'Yy}6Gz.5v!Ayu?',
+    userType: 'admin',
+    isEmailVerified: true,
+    role: [adminRole.id],
+  });
+  logger.info('owner account created'.rainbow);
+};
+
 const initializeDatabase = async () => {
   // await createRoles();
   // await createVariables();
@@ -355,6 +397,7 @@ const initializeDatabase = async () => {
   // await createUsers();
   // await createPermissions();
   // await createCountries();
+  await createOwnerAccount();
 };
 
 module.exports = {
