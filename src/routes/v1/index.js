@@ -15,6 +15,7 @@ const ratingRoute = require('./rating.route');
 const billingRoute = require('./billing.route');
 const feedbackRoute = require('./feedback.route');
 const emailQueueRoute = require('./emailQueue.route');
+const deliveryFeeRoute = require('./deliveryFee.route');
 
 const router = express.Router();
 
@@ -74,6 +75,10 @@ const defaultRoutes = [
   {
     path: '/email-queue',
     route: emailQueueRoute,
+  },
+  {
+    path: '/delivery-fees',
+    route: deliveryFeeRoute,
   },
 ];
 

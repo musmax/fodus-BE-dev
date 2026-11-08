@@ -3,8 +3,8 @@ const Joi = require('joi');
 const createCategory = {
   body: Joi.object().keys({
     name: Joi.string().required(),
-    description: Joi.string(),
-    icon: Joi.string().required(),
+    description: Joi.string().allow(''),
+    icon: Joi.string().allow(''),
   }),
 };
 

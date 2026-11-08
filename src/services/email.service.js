@@ -241,15 +241,15 @@ const sendOrderConfirmationEmail = async (orderData) => {
             
             ${transaction?.paymentMethod !== 'stripe' ? `
             <div class="highlight">
-              <strong>After payment, send a screenshot of your receipt and your Order ID via WhatsApp to +44 7939 872679. Your order will be processed once payment is confirmed.</strong>
+              <strong>After payment, send a screenshot of your receipt and your Order ID via WhatsApp to +447940777138. Your order will be processed once payment is confirmed.</strong>
             </div>
             
             <div class="order-details">
               <h3>Our bank details</h3>
-              <p><strong>GM PLAZA LTD:</strong><br>
-              Bank: Sample bank<br>
-              Account number: 12345678<br>
-              Sort code: 01-23-45</p>
+              <p><strong>Fodus Foods Limited:</strong><br>
+              Bank: Barclays Bank<br>
+              Account number: 23971589<br>
+              Sort code: 20-51-08</p>
             </div>
             ` : ''}
             

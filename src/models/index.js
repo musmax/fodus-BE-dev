@@ -14,6 +14,7 @@ const { Rating } = require('./rating.model');
 const { productCategory } = require('./productCategory.model');
 const { OrderProducts } = require('./order_products.model');
 const { Feedback } = require('./feedback.model');
+require('./deliveryFee.model');
 
 exports.association = () => {
   // User - Token

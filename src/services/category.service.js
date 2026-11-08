@@ -1,14 +1,15 @@
 const httpStatus = require('http-status');
 const { Category } = require('../models/category.model');
+const { Product } = require('../models/product.model');
 const ApiError = require('../utils/ApiError');
 const { buildWhereCondition } = require('../utils/FilterSort');
 
 /**
  * check for name duplicate
  */
-const checkNameDuplicate = async (name) => {
+const checkNameDuplicate = async (name, excludeId) => {
   const category = await Category.findOne({ where: { name } });
-  if (category) {
+  if (category && Number(category.id) !== Number(excludeId)) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Category name already exists');
   }
 };
@@ -23,6 +24,7 @@ const checkNameDuplicate = async (name) => {
 const fetchAllCategories = async (filter) => {
   return Category.findAll({
     where: buildWhereCondition(filter),
+    order: [['name', 'ASC']],
   });
 };
 
@@ -61,13 +63,22 @@ const createCategory = async (categoryBody) => {
  */
 const updateCategoryById = async (categoryId, updateBody) => {
   const category = await fetchCategoryById(categoryId);
+  const previousName = category.name;
 
-  if (updateBody.name) {
-    await checkNameDuplicate(updateBody.name);
+  if (updateBody.name && updateBody.name !== previousName) {
+    await checkNameDuplicate(updateBody.name, category.id);
   }
 
   Object.assign(category, updateBody);
   await category.save();
+
+  if (updateBody.name && updateBody.name !== previousName) {
+    await Product.update(
+      { category: updateBody.name },
+      { where: { category: previousName, hasBeenDeleted: false } }
+    );
+  }
+
   return category;
 };
 
@@ -78,6 +89,12 @@ const updateCategoryById = async (categoryId, updateBody) => {
  */
 const deleteCategoryById = async (categoryId) => {
   const category = await fetchCategoryById(categoryId);
+  const inUse = await Product.count({
+    where: { category: category.name, hasBeenDeleted: false },
+  });
+  if (inUse > 0) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Move the products out of this category before deleting it');
+  }
 
   await category.destroy();
   return category;

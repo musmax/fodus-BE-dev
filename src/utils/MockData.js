@@ -5,6 +5,7 @@ const { User } = require('../models/user.model');
 const { Variable } = require('../models/variable.model');
 const { MessageTemplate } = require('../models/message_template.model');
 const { Country } = require('../models/country.model');
+const { DeliveryFee } = require('../models/deliveryFee.model');
 const { createMessageTemplate } = require('../services/message_template.service');
 const { createUser } = require('../services/user.service');
 const { countries } = require('./constants');
@@ -390,6 +391,18 @@ const createOwnerAccount = async () => {
   logger.info('owner account created'.rainbow);
 };
 
+const createDefaultDeliveryFees = async () => {
+  const count = await DeliveryFee.count();
+  if (count > 0) {
+    return;
+  }
+  await DeliveryFee.bulkCreate([
+    { minWeight: 0, maxWeight: 1.99, fee: 5.5 },
+    { minWeight: 2.01, maxWeight: 19.9, fee: 9.5 },
+  ]);
+  logger.info('default delivery rates created'.rainbow);
+};
+
 const initializeDatabase = async () => {
   // await createRoles();
   // await createVariables();
@@ -398,6 +411,7 @@ const initializeDatabase = async () => {
   // await createPermissions();
   // await createCountries();
   await createOwnerAccount();
+  await createDefaultDeliveryFees();
 };
 
 module.exports = {

@@ -16,3 +16,4 @@ module.exports.billingService = require('./billing.service');
 module.exports.stripeService = require('./stripe');
 module.exports.feedbackService = require('./feedback.service');
 module.exports.emailQueueService = require('./emailQueue.service');
+module.exports.deliveryFeeService = require('./deliveryFee.service');

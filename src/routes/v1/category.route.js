@@ -1,4 +1,5 @@
 const express = require('express');
+const auth = require('../../middlewares/auth');
 const validate = require('../../middlewares/validate');
 const { categoryValidation } = require('../../validations');
 const { categoryController } = require('../../controllers');
@@ -7,14 +8,14 @@ const router = express.Router();
 
 router
   .route('/')
-  .post(validate(categoryValidation.createCategory), categoryController.createCategory)
+  .post(auth(), validate(categoryValidation.createCategory), categoryController.createCategory)
   .get(validate(categoryValidation.getCategories), categoryController.getCategories);
 
 router
   .route('/:id')
   .get(validate(categoryValidation.getCategoryById), categoryController.getCategoryById)
-  .patch(validate(categoryValidation.updateCategoryById), categoryController.updateCategoryById)
-  .delete(validate(categoryValidation.deleteCategoryById), categoryController.deleteCategoryById);
+  .patch(auth(), validate(categoryValidation.updateCategoryById), categoryController.updateCategoryById)
+  .delete(auth(), validate(categoryValidation.deleteCategoryById), categoryController.deleteCategoryById);
 
 module.exports = router;
 

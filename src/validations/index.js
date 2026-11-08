@@ -10,3 +10,4 @@ module.exports.productValidation = require('./product.validation');
 module.exports.ratingValidation = require('./rating.validation');
 module.exports.billingValidation = require('./billing.validation');
 module.exports.feedbackValidation = require('./feedback.validation');
+module.exports.deliveryFeeValidation = require('./deliveryFee.validation');
