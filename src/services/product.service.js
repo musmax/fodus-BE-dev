@@ -1,44 +1,44 @@
-const { Op, Sequelize } = require('sequelize');
+const { Op } = require('sequelize');
 const httpStatus = require('http-status');
 const ApiError = require('../utils/ApiError');
 const { buildWhereCondition } = require('../utils/FilterSort');
 const { Product } = require('../models/product.model');
-// const { fetchCategoryById } = require('./category.service');
-// const { ProductImages } = require('../models/productImage.model');
-// const { Category } = require('../models/category.model');
-// const { productCategory } = require('../models/productCategory.model');
+const { ProductImages } = require('../models/productImage.model');
 
-/**
- * @typedef {Object} ProductObject
- * @property {string} name
- * @property {string} description
- * @property {number} discount
- * @property {number} availableQuantity
- * @property {array} availableSizes
- * @property {array} availableColors
- * @property {array} categoriesId
- * @property {array} availableColors
- * @property {array} productImages
- */
+const productImageInclude = {
+  association: 'product_images',
+  attributes: ['id', 'url', 'createdAt'],
+};
+
+const normalizeImageUrls = (productImages, fallbackImage) => {
+  const urls = Array.isArray(productImages)
+    ? productImages.map((item) => (typeof item === 'string' ? item : item?.url)).filter(Boolean)
+    : [];
+
+  if (!urls.length && fallbackImage) {
+    urls.push(fallbackImage);
+  }
+
+  return [...new Set(urls)];
+};
+
+const replaceProductImages = async (productId, urls) => {
+  await ProductImages.destroy({ where: { productId } });
+  if (!urls.length) return [];
+  return Promise.all(urls.map((url) => ProductImages.create({ url, productId })));
+};
 
 /**
  * Fetch all Products
  * @param {Object} filter
- * @param {string} filter.name
- * @param {string} filter.availableSizes
- * @param {string} filter.availableColors
  * @param {Object} options
  * @param {Object} user - User object (optional, for admin filtering)
  * @returns {Promise<*>}
  */
 const fetchAllProducts = async (filter, options, user = null) => {
   try {
-    // Base where condition
     let whereCondition = { hasBeenDeleted: false };
-    
-    // If user is not authenticated (public access), hide products marked as out of stock
-    // EXCEPT for 'buka' section products (preorder items) which should always show
-    // Note: Products with quantity 0 will still be returned - frontend handles "out of stock" messaging
+
     if (!user) {
       whereCondition = {
         ...whereCondition,
@@ -48,17 +48,16 @@ const fetchAllProducts = async (filter, options, user = null) => {
         ]
       };
     }
-    
-    // Add any additional filters
+
     const finalFilter = { ...whereCondition, ...buildWhereCondition(filter) };
-    
+
     const { docs, pages, total } = await Product.paginate({
       where: finalFilter,
+      include: [productImageInclude],
       order: [['createdAt', 'DESC']],
       ...options,
     });
 
-    // Return the paginated response
     return {
       products: docs,
       pagination: {
@@ -69,22 +68,17 @@ const fetchAllProducts = async (filter, options, user = null) => {
       },
     };
   } catch (error) {
-    // Log the error for debugging
     console.error('Database connection error in fetchAllProducts:', error);
-    
-    // If it's a connection error, try to reconnect
+
     if (error.name === 'SequelizeConnectionError' || error.name === 'SequelizeConnectionRefusedError') {
       console.log('Attempting to reconnect to database...');
-      // Wait a bit and retry once
       await new Promise(resolve => setTimeout(resolve, 2000));
       return fetchAllProducts(filter, options, user);
     }
-    
+
     throw error;
   }
 };
-
-
 
 /**
  * Fetch a Product by id
@@ -98,10 +92,7 @@ const fetchProductById = async (id) => {
         association: 'product_creator',
         attributes: ['id', 'firstname', 'lastname', 'email']
       },
-      // {
-      //   association: 'categories',
-      //   through: { attributes: [] },
-      // },
+      productImageInclude,
       {
         association: 'product_ratings',
       }
@@ -113,57 +104,61 @@ const fetchProductById = async (id) => {
   return product;
 };
 
-
 /**
  * Create a new Product
- * @param {Object} ProductBody
+ * @param {Object} productBody
  * @returns {Promise<ProductObject>}
  */
 const createProduct = async (productBody, currentUser) => {
+  const { productImages, ...rest } = productBody;
+  const urls = normalizeImageUrls(productImages, rest.productImage);
 
-  // const { categoriesId, productImages } = productBody;
+  if (!urls.length) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'At least one product image is required');
+  }
 
-  // Validate category IDs
-  // await Promise.all(
-  //   categoriesId.map(async (categoryId) => {
-  //     await fetchCategoryById(categoryId);
-  //   })
-  // );
+  const product = await Product.create({
+    ...rest,
+    productImage: urls[0],
+    userId: currentUser,
+  });
 
-  // Create the product
-  const product = await Product.create({ ...productBody, userId: currentUser });
-
-  // // Associate the product with its categories
-  // await Promise.all(
-  //   categoriesId.map(async (categoryId) => {
-  //     await productCategory.create({ productId: product.id, categoryId })
-  //   })
-  // )
-
-  // // Create and associate product images
-  // const productImagesInstances = await Promise.all(
-  //   productImages.map(async (image) => {
-  //     return ProductImages.create({ ...image, productId: product.id });
-  //   })
-  // );
-
-  // return { product, productImages: productImagesInstances };
-  return product;
+  await replaceProductImages(product.id, urls);
+  return fetchProductById(product.id);
 };
-
-
 
 /**
  * Update Product by id
  * @param {number} id
- * @param {ProductObject} updateBody
+ * @param {Object} updateBody
  * @returns {Promise<ProductObject>}
  */
 const updateProductById = async (id, updateBody) => {
   const product = await fetchProductById(id);
-  return Object.assign(product, updateBody).save();
-};
+  const { productImages, ...productFields } = updateBody;
 
+  Object.assign(product, productFields);
+
+  if (productImages !== undefined) {
+    const urls = normalizeImageUrls(productImages, productFields.productImage || product.productImage);
+    if (!urls.length) {
+      throw new ApiError(httpStatus.BAD_REQUEST, 'At least one product image is required');
+    }
+    product.productImage = urls[0];
+    await replaceProductImages(product.id, urls);
+  } else if (productFields.productImage) {
+    // Keep gallery in sync when only the primary image field is sent.
+    const existing = (product.product_images || []).map((img) => img.url).filter(Boolean);
+    const urls = normalizeImageUrls(
+      [productFields.productImage, ...existing.filter((url) => url !== productFields.productImage)],
+      productFields.productImage
+    );
+    await replaceProductImages(product.id, urls);
+  }
+
+  await product.save();
+  return fetchProductById(product.id);
+};
 
 const deleteProductById = async (id) => {
   const product = await fetchProductById(id);
@@ -171,7 +166,6 @@ const deleteProductById = async (id) => {
   await product.save();
   return product;
 };
-
 
 module.exports = {
   fetchAllProducts,

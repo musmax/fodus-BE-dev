@@ -9,6 +9,7 @@ const createProduct = {
     availableSizes: Joi.array().items(Joi.string()),
     category: Joi.string().required(),
     productImage: Joi.string().required(),
+    productImages: Joi.array().items(Joi.string().min(1)).min(1),
     section: Joi.string().valid('fashion', 'edibles', 'buka').required(),
     availableQuantity: Joi.number(), // This is the total quantity of the product
     discount: Joi.number(),
@@ -67,6 +68,7 @@ const updateProductById = {
     isOutOfStock: Joi.boolean(),
     section: Joi.string().valid('fashion', 'edibles'),
     productImage: Joi.string(),
+    productImages: Joi.array().items(Joi.string().min(1)).min(1),
     product_variation_prices: Joi.array().items(
       Joi.object().keys({
         variety_name: Joi.string().required(),

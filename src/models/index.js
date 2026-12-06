@@ -56,7 +56,7 @@ exports.association = () => {
 
   // Product - Product Image
   Product.hasMany(ProductImages, { foreignKey: 'productId', as: 'product_images' });
-  ProductImages.belongsTo(Product, { foreignKey: 'productId', as: 'product_images' });
+  ProductImages.belongsTo(Product, { foreignKey: 'productId', as: 'product' });
 
   // Wallet - user
   User.hasOne(Wallet, { foreignKey: 'userId', as: 'user_wallet' });
