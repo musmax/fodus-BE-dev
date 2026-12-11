@@ -1,14 +1,18 @@
 {
   "apps": [
     {
-      "name": "test-genius",
+      "name": "fodus-api",
       "script": "src/index.js",
       "instances": 1,
+      "exec_mode": "fork",
       "autorestart": true,
       "watch": false,
       "time": true,
       "env": {
-        "NODE_ENV": "development"
+        "NODE_ENV": "production"
+      },
+      "env_production": {
+        "NODE_ENV": "production"
       }
     }
   ]

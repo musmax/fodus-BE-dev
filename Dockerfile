@@ -1,4 +1,4 @@
-FROM node:alpine
+FROM node:22-alpine
 
 RUN npm install -g yarn@1.22.22
 
@@ -14,6 +14,8 @@ RUN yarn install --pure-lockfile
 
 COPY --chown=node:node . .
 
-EXPOSE 3000
+ENV NODE_ENV=production
+ENV PORT=3030
+EXPOSE 3030
 
-CMD ["yarn", "start"]
+CMD ["node", "src/index.js"]
