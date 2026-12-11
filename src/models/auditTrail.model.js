@@ -10,28 +10,22 @@ const AuditTrail = sequelize.define('audit_trail', {
   },
   action: {
     type: DataTypes.STRING,
-    allowNull: false,
-  },
+    },
   module: {
     type: DataTypes.STRING,
-    allowNull: false,
-  },
+    },
   browser: {
     type: DataTypes.STRING,
-    allowNull: false,
-  },
+    },
   route: {
     type: DataTypes.STRING,
-    allowNull: false,
-  },
+    },
   ip: {
     type: DataTypes.STRING,
-    allowNull: false,
-  },
+    },
   status: {
     type: DataTypes.STRING,
-    allowNull: false,
-  },
+    },
 });
 
 sequelizePaginate.paginate(AuditTrail);

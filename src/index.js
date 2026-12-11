@@ -7,6 +7,7 @@ const { initializeDatabase } = require('./utils/MockData');
 const { Product } = require('./models/product.model');
 const { initializeBackupCron, runBackupNow } = require('./cron/backup.cron');
 const { Order } = require('./models/order.model');
+const { AuditTrail } = require('./models/auditTrail.model');
 
 let server;
 
@@ -18,9 +19,9 @@ try {
   association();
 
   // sync database
-  // Product.sync({
-  //   alter: true,
-  // });
+  AuditTrail.sync({
+    alter: true,
+  });
 
   // intit DB
   sequelize
