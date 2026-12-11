@@ -12,4 +12,4 @@ exports.sequelize = new Sequelize(parsedUrl.toString(), {
       rejectUnauthorized: false,
     },
   },
-});
+}); // sequelize is a database connection object
