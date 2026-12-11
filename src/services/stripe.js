@@ -15,14 +15,21 @@ const stripe = require('stripe')(secret);
  */
 const initializeStripeTransaction = async (amount, email, metadata = {}) => {
     try {
+        // amount is in pounds; Stripe expects the smallest currency unit (pence)
+        const amountInPence = Math.round(Number(amount) * 100);
+        if (!Number.isFinite(amountInPence) || amountInPence < 1) {
+            throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid payment amount');
+        }
+
         const paymentIntent = await stripe.paymentIntents.create({
-            amount: Math.round(amount * 100),
+            amount: amountInPence,
             currency: 'gbp',
+            receipt_email: email || undefined,
             metadata: {
                 email,
-                ...metadata
+                ...metadata,
             },
-            // Enable automatic payment methods
+            // Lets Dashboard-enabled methods (card, wallets, PayPal, bank transfers, etc.) appear in Payment Element
             automatic_payment_methods: {
                 enabled: true,
             },
@@ -36,8 +43,8 @@ const initializeStripeTransaction = async (amount, email, metadata = {}) => {
                 payment_intent_id: paymentIntent.id,
                 amount: paymentIntent.amount,
                 currency: paymentIntent.currency,
-                status: paymentIntent.status
-            }
+                status: paymentIntent.status,
+            },
         };
     } catch (error) {
         logger.error('Stripe initialization error:', error);

@@ -11,9 +11,9 @@ const createProduct = {
     productImage: Joi.string().required(),
     productImages: Joi.array().items(Joi.string().min(1)).min(1),
     section: Joi.string().valid('fashion', 'edibles', 'buka').required(),
-    availableQuantity: Joi.number(), // This is the total quantity of the product
+    availableQuantity: Joi.number(),
     discount: Joi.number(),
-    quantity: Joi.number().default(1),
+    quantity: Joi.number(),
     price: Joi.number().required(),
     isOutOfStock: Joi.boolean().required(),
     // categoriesId: Joi.array().items(Joi.number()),

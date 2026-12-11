@@ -39,13 +39,11 @@ const fetchAllProducts = async (filter, options, user = null) => {
   try {
     let whereCondition = { hasBeenDeleted: false };
 
+    // Public shop: hide anything marked out of stock. Admin still sees all.
     if (!user) {
       whereCondition = {
         ...whereCondition,
-        [Op.or]: [
-          { isOutOfStock: false },
-          { section: 'buka' }
-        ]
+        isOutOfStock: false,
       };
     }
 

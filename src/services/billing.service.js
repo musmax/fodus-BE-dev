@@ -38,54 +38,54 @@ const findWallet = async (userId) => {
  * @returns {Promise<PaymentObject>}
  */
 const initializeOrderTransaction = async (transactionBody) => {
-  const { paymentMethod, paymentObjects, deliveryAddress, currentUser, ...others } = transactionBody;
-  // lets see if one or any of the products has quantity equal o
+  const { paymentMethod, paymentObjects, deliveryAddress, currentUser, deliveryFee: rawDeliveryFee, ...others } = transactionBody;
   if (!Array.isArray(paymentObjects) || paymentObjects.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Payment objects must be a non-empty array');
   }
   for (const item of paymentObjects) {
-    const product = await Product.findByPk(item.productId); // or findOne({_id: ...})
+    const product = await Product.findByPk(item.productId);
 
-    if (!product) {
+    if (!product || product.hasBeenDeleted) {
       throw new ApiError(httpStatus.BAD_REQUEST, `Product with ID ${item.productId} not found`);
     }
 
-    if (product.stock < item.quantity) {
-      throw new ApiError(httpStatus.BAD_REQUEST, `${product.name} is out of stock or insufficient quantity`);
+    if (product.isOutOfStock) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `${product.name} is currently unavailable`);
     }
   }
 
   const orderReference = crypto.randomBytes(5).toString('hex');
-  // console.log(orderReference);
-  // lets get the product total amount
   const productTotalAmount = await Promise.all(
     paymentObjects.map(async (productObject) => {
       const product = await fetchProductById(productObject.productId);
       return product.price * productObject.quantity;
     })
   ).then((amounts) => amounts.reduce((total, amount) => total + amount, 0));
+
+  const deliveryFee = Number.isFinite(Number(rawDeliveryFee)) ? Math.max(0, Number(rawDeliveryFee)) : 0;
+  const orderTotalAmount = Number((productTotalAmount + deliveryFee).toFixed(2));
+
   if (paymentMethod === 'stripe') {
-    // lets talk to the gateway
-    const amountInPounds = productTotalAmount;
-    const payment = await initializeStripeTransaction(amountInPounds, currentUser.email, metadata = {});
-    // console.log(payment);
+    const payment = await initializeStripeTransaction(orderTotalAmount, currentUser.email, {
+      order_reference: orderReference,
+      customer_name: `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim(),
+      delivery_fee: String(deliveryFee),
+      product_total: String(productTotalAmount),
+    });
     if (!payment.status) {
       throw new ApiError(httpStatus.BAD_REQUEST, 'Unable to initialise the payment');
     }
-    // lets initiate the order
     const order = await Order.create({
-      // userId: currentUser,
       firstName: currentUser.firstName,
       lastName: currentUser.lastName,
       email: currentUser.email,
       phoneNumber: currentUser.phoneNumber,
-      amount: productTotalAmount,
+      amount: orderTotalAmount,
       reference: orderReference,
       payment_intent_id: payment.data.payment_intent_id,
       deliveryAddress,
       order_notes: currentUser.order_notes,
     });
-    // lets associate the products to the order
     await Promise.all(
       paymentObjects.map(async (productObject) => {
         await OrderProducts.create({
@@ -95,22 +95,20 @@ const initializeOrderTransaction = async (transactionBody) => {
         })
       })
     )
-    // lets initiate the transaction
-    const transaction = await Transaction.create({
+    await Transaction.create({
       orderId: order.id,
       paymentMethod: paymentMethod,
-      amount: productTotalAmount,
+      amount: orderTotalAmount,
       status: 'pending',
       reference: payment.data.payment_intent_id,
       userId: currentUser.id,
     })
-    // await order.update({ transactionId: transaction.id });
     return {
       status: payment.data.status,
-      payment
-
-      // url: payment.data.authorization_url,
-      // reference: payment.data.reference
+      payment,
+      clientSecret: payment.data.client_secret,
+      paymentIntentId: payment.data.payment_intent_id,
+      amount: orderTotalAmount,
     };
   }
   else if (paymentMethod === 'paystack') {
@@ -191,9 +189,8 @@ const initializeOrderTransaction = async (transactionBody) => {
     }
   }
   else {
-    // lets initiate the order
+    // offline / bank transfer
     const order = await Order.create({
-      // userId: currentUser,
       firstName: currentUser.firstName,
       lastName: currentUser.lastName,
       email: currentUser.email,
@@ -201,11 +198,10 @@ const initializeOrderTransaction = async (transactionBody) => {
       cityTown: currentUser.cityTown,
       postCode: currentUser.postCode,
       state: currentUser.state,
-      amount: productTotalAmount,
+      amount: orderTotalAmount,
       reference: orderReference,
       deliveryAddress
     });
-    // lets associate the products to the order
     await Promise.all(
       paymentObjects.map(async (productObject) => {
         await OrderProducts.create({
@@ -215,14 +211,11 @@ const initializeOrderTransaction = async (transactionBody) => {
         })
       })
     )
-    // lets initiate the transaction
-    const transaction = await Transaction.create({
+    await Transaction.create({
       orderId: order.id,
       paymentMethod: paymentMethod,
-      amount: productTotalAmount,
+      amount: orderTotalAmount,
       status: 'offline-payment',
-      // reference: payment.data.payment_intent_id,
-      // userId: currentUser.id,
     })
     // await order.update({ transactionId: transaction.id });
 
@@ -261,14 +254,6 @@ const initializeOrderTransaction = async (transactionBody) => {
       type: 'owner_notification',
       data: completeOrder
     });
-
-    // lets reduce the stock of the products
-    await Promise.all(
-      paymentObjects.map(async (productObject) => {
-        const product = await fetchProductById(productObject.productId);
-        await product.update({ quantity: product.quantity - productObject.quantity });
-      })
-    );
 
     return {
       message: 'kindly make a direct payment to fodus bank account',
@@ -329,14 +314,6 @@ const verifyStripeOrderTransaction = async (paymentIntentId) => {
       data: order
     });
 
-    // lets reduce the stock of the products
-    const paymentObjects = await order.order_product;
-    await Promise.all(
-      paymentObjects.map(async (productObject) => {
-        const product = await fetchProductById(productObject.productId);
-        await product.update({ quantity: product.quantity - productObject.quantity });
-      })
-    );
   }
 
   // console.log(verifyTransaction);

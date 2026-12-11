@@ -1,4 +1,15 @@
 const { Sequelize } = require('sequelize');
-const { sequelize } = require('./config');
+const { sequelize: dbConfig } = require('./config');
 
-exports.sequelize = new Sequelize(sequelize.url);
+const parsedUrl = new URL(dbConfig.url);
+parsedUrl.searchParams.delete('ssl-mode');
+
+exports.sequelize = new Sequelize(parsedUrl.toString(), {
+  dialect: 'mysql',
+  dialectOptions: {
+    ssl: {
+      require: true,
+      rejectUnauthorized: false,
+    },
+  },
+});

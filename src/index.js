@@ -34,7 +34,7 @@ try {
       if (config.env !== 'test') {
         initializeDatabase()
           .then(() => {
-            logger.info('Database initialization complete'.bgBlue);
+            logger.info('Database initialization complete'.bgBlue); // bgBlue is a color code for blue background
           })
           .catch((error) => {
             logger.error('Error initializing database:', error);

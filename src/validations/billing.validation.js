@@ -4,6 +4,7 @@ const createOrder = {
   body: Joi.object().keys({
     paymentMethod: Joi.string().valid('paystack', 'flutterwave', 'wallet', 'monify', 'stripe', 'offline').required(),
     deliveryAddress: Joi.string().required(),
+    deliveryFee: Joi.number().min(0),
     currentUser: Joi.object().keys({
       firstName: Joi.string().required(),
       lastName: Joi.string().required(),
