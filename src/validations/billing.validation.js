@@ -67,6 +67,12 @@ const getOrderById = {
   }),
 };
 
+const trackOrder = {
+  query: Joi.object().keys({
+    reference: Joi.string().trim().required(),
+  }),
+};
+
 const getTransactionById = {
   params: Joi.object().keys({
     id: Joi.string().required(),
@@ -89,6 +95,7 @@ module.exports = {
   createOrder,
   getOrderById,
   getOrders,
+  trackOrder,
   verifyTransaction,
   getTransactionById,
   updateOrderTracker,

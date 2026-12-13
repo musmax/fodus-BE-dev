@@ -143,10 +143,10 @@ const createMessageTemplates = async () => {
         description: 'Order confirmation message',
         emailSubject: 'Order Confirmation',
         emailBody:
-          'Dear {{firstName}}, You have successfully placed an order on fodusstore. Your order number is {{orderId}}. Thanks for your patronage.',
+          'Dear {{firstName}}, You have successfully placed an order on Fodus Foods. Your order number is {{orderId}}. Thanks for your patronage.',
         smsSubject: 'Order Confirmation',
         smsBody:
-          'Dear {{firstName}}, You have successfully placed an order on fodusstore. Your order number is {{orderId}}. Thanks for your patronage.',
+          'Dear {{firstName}}, You have successfully placed an order on Fodus Foods. Your order number is {{orderId}}. Thanks for your patronage.',
         type: 'admin',
       },
       variables: [

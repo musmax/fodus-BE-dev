@@ -15,6 +15,10 @@ router
   .get(validate(billingValidation.verifyTransaction), billingController.verifyStripeOrderTransaction);
 
 router
+  .route('/track-order')
+  .get(validate(billingValidation.trackOrder), billingController.trackOrder);
+
+router
   .route('/orders')
   .get(auth(), validate(billingValidation.getOrders), billingController.fetchAllOrders);
 

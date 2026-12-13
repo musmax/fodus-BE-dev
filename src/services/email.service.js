@@ -5,6 +5,18 @@ const logger = require('../config/logger');
 const { User } = require('../models/user.model');
 const { convertTemplateToMessage, getMessageTemplateByTitle } = require('./message_template.service');
 
+const BRAND = {
+  name: 'Fodus Foods',
+  tagline: 'Homemade with style',
+  green: '#1B4232',
+  gold: '#C5A55D',
+  cream: '#F9F3E6',
+  site: 'https://fodusfoods.com',
+  supportEmail: 'fodusfoods@gmail.com',
+};
+
+const OWNER_EMAIL = process.env.OWNER_EMAIL || config.email.from || 'fodusfoods@gmail.com';
+
 const transport = nodemailer.createTransport(config.email.smtp);
 /* istanbul ignore next */
 if (config.env !== 'test') {
@@ -13,6 +25,129 @@ if (config.env !== 'test') {
     .then(() => logger.info('Connected to email server'))
     .catch(() => logger.warn('Unable to connect to email server. Make sure you have configured the SMTP options in .env'));
 }
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+const normalizeOrder = (orderData) => {
+  const raw = typeof orderData?.toJSON === 'function' ? orderData.toJSON() : orderData;
+  return {
+    orderId: raw.id,
+    amount: Number(raw.amount || 0),
+    deliveryAddress: raw.deliveryAddress || '',
+    reference: raw.reference || '',
+    firstName: raw.firstName || '',
+    lastName: raw.lastName || '',
+    email: raw.email || '',
+    phoneNumber: raw.phoneNumber || '',
+    postCode: raw.postCode || '',
+    townOrCity: raw.townOrCity || '',
+    state: raw.state || '',
+    createdAt: raw.createdAt || new Date(),
+    orderProducts: raw.order_product || raw.orderProducts || [],
+    transaction: raw.order_transaction || raw.transaction || null,
+  };
+};
+
+const formatOrderDate = (createdAt) =>
+  new Date(createdAt).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+const buildProductsRows = (orderProducts) => {
+  if (!orderProducts?.length) return '';
+  return orderProducts
+    .map((item) => {
+      const product = item.product_order || item.product || {};
+      const qty = Number(item.quantity || 0);
+      const price = Number(product.price || 0);
+      const lineTotal = price * qty;
+      return `
+        <tr>
+          <td style="padding:14px 0;border-bottom:1px solid #ebe6da;color:${BRAND.green};font-weight:600;">
+            ${escapeHtml(product.name || 'Product')}
+          </td>
+          <td style="padding:14px 0;border-bottom:1px solid #ebe6da;text-align:center;color:#555;">${qty}</td>
+          <td style="padding:14px 0;border-bottom:1px solid #ebe6da;text-align:right;color:#555;">£${price.toFixed(2)}</td>
+          <td style="padding:14px 0;border-bottom:1px solid #ebe6da;text-align:right;font-weight:700;color:${BRAND.green};">£${lineTotal.toFixed(2)}</td>
+        </tr>`;
+    })
+    .join('');
+};
+
+const calcSubtotal = (orderProducts, fallbackAmount) => {
+  if (!orderProducts?.length) return Number(fallbackAmount || 0);
+  return orderProducts.reduce((total, item) => {
+    const product = item.product_order || item.product || {};
+    return total + Number(product.price || 0) * Number(item.quantity || 0);
+  }, 0);
+};
+
+const buildAddressHtml = ({ firstName, lastName, deliveryAddress, townOrCity, state, postCode, phoneNumber, email }) =>
+  [
+    `${firstName || ''} ${lastName || ''}`.trim(),
+    deliveryAddress,
+    [townOrCity, state].filter(Boolean).join(', '),
+    postCode,
+    'United Kingdom',
+    phoneNumber,
+    email,
+  ]
+    .filter(Boolean)
+    .map(escapeHtml)
+    .join('<br>');
+
+const emailShell = ({ title, preheader, bodyHtml }) => `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(title)}</title>
+</head>
+<body style="margin:0;padding:0;background:#f3efe6;font-family:Georgia,'Times New Roman',serif;color:${BRAND.green};">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3efe6;padding:28px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 12px 40px rgba(27,66,50,0.12);">
+          <tr>
+            <td style="background:${BRAND.green};padding:28px 32px;text-align:center;">
+              <div style="font-size:28px;letter-spacing:0.04em;font-weight:700;color:#ffffff;">${BRAND.name}</div>
+              <div style="margin-top:6px;font-size:14px;color:${BRAND.gold};font-style:italic;">${BRAND.tagline}</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="height:4px;background:${BRAND.gold};font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="padding:32px 28px 12px 28px;font-family:Arial,Helvetica,sans-serif;color:#24352d;">
+              ${bodyHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:8px 28px 32px 28px;font-family:Arial,Helvetica,sans-serif;">
+              <div style="background:${BRAND.cream};border-radius:14px;padding:18px 20px;text-align:center;color:${BRAND.green};">
+                <div style="font-weight:700;font-size:15px;">${BRAND.name}</div>
+                <div style="margin-top:6px;font-size:13px;color:#5b6b63;">Questions? Reply to this email or write to ${BRAND.supportEmail}</div>
+                <div style="margin-top:10px;font-size:13px;">
+                  <a href="${BRAND.site}" style="color:${BRAND.green};font-weight:700;text-decoration:none;">${BRAND.site.replace('https://', '')}</a>
+                </div>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 
 /**
  * Send an email
@@ -23,7 +158,7 @@ if (config.env !== 'test') {
  */
 const sendEmail = async (to, subject, text) => {
   try {
-    const msg = { from: config.email.from, to, subject, text };
+    const msg = { from: `"${BRAND.name}" <${config.email.from}>`, to, subject, text };
     await transport.sendMail(msg);
   } catch (error) {
     logger.info(error);
@@ -37,14 +172,11 @@ const sendEmail = async (to, subject, text) => {
  * @returns {Promise}
  */
 const sendResetPasswordEmail = async (to, token) => {
-  // get email template
   const {
     dataValues: { emailSubject, emailBody },
   } = await getMessageTemplateByTitle('Reset_Password');
 
-  // get user information
   const user = await User.findOne({ where: { email: to } });
-  // replace the placeholders with the actual values
   const text = await convertTemplateToMessage(emailBody, {
     firstName: user.dataValues.firstName,
     token,
@@ -61,7 +193,6 @@ const sendResetPasswordEmail = async (to, token) => {
  */
 const sendVerificationEmail = async (to, token) => {
   const subject = 'Email Verification';
-  // replace this url with the link to the email verification page of your front-end app
   const verificationEmailUrl = `${baseUrl}/verify-email?token=${token}`;
   const text = `Dear user,
 To verify your email, click on this link: ${verificationEmailUrl}
@@ -73,8 +204,219 @@ If you did not create an account, then ignore this email.`;
  * send confirmation email
  */
 const sendConfirmationEmail = async (to, emailSubject, text) => {
-  // design tempplate and send to user after successful order purchase
   await sendEmail(to, emailSubject, text);
+};
+
+const buildCustomerOrderHtml = (order) => {
+  const {
+    orderId,
+    amount,
+    reference,
+    firstName,
+    lastName,
+    email,
+    phoneNumber,
+    postCode,
+    townOrCity,
+    state,
+    deliveryAddress,
+    createdAt,
+    orderProducts,
+    transaction,
+  } = order;
+
+  const orderDate = formatOrderDate(createdAt);
+  const subtotal = calcSubtotal(orderProducts, amount);
+  const deliveryFee = Math.max(0, Number(amount) - Number(subtotal));
+  const paymentMethod = transaction?.paymentMethod || 'Online payment';
+  const isStripe = String(paymentMethod).toLowerCase() === 'stripe';
+  const productsHtml = buildProductsRows(orderProducts);
+  const billingAddress = buildAddressHtml({
+    firstName,
+    lastName,
+    deliveryAddress,
+    townOrCity,
+    state,
+    postCode,
+    phoneNumber,
+    email,
+  });
+
+  const statusBanner = isStripe
+    ? `<div style="background:#eaf6ef;border:1px solid #cfe8d8;border-radius:12px;padding:14px 16px;margin:18px 0;color:${BRAND.green};">
+         Payment received. We are preparing your order for delivery.
+       </div>`
+    : `<div style="background:#fff8e8;border:1px solid #f0e0b8;border-radius:12px;padding:14px 16px;margin:18px 0;color:#7a5b12;">
+         Your order is on hold until payment is confirmed.
+       </div>`;
+
+  const bodyHtml = `
+    <h1 style="margin:0 0 8px 0;font-size:26px;line-height:1.25;color:${BRAND.green};">Thank you for your order</h1>
+    <p style="margin:0;font-size:15px;line-height:1.6;color:#516159;">Hi ${escapeHtml(firstName || 'there')}, we’ve received your order from <strong>${BRAND.name}</strong>.</p>
+
+    <div style="margin:22px 0;background:${BRAND.cream};border-radius:14px;padding:16px 18px;text-align:center;">
+      <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#7a6a45;">Order reference</div>
+      <div style="margin-top:6px;font-size:20px;font-weight:700;color:${BRAND.green};">${escapeHtml(reference || `#${orderId}`)}</div>
+      <div style="margin-top:4px;font-size:13px;color:#6b7a72;">Order #${escapeHtml(orderId)} · ${escapeHtml(orderDate)}</div>
+    </div>
+
+    ${statusBanner}
+
+    ${
+      productsHtml
+        ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;border-collapse:collapse;">
+            <thead>
+              <tr>
+                <th align="left" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Product</th>
+                <th align="center" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Qty</th>
+                <th align="right" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Price</th>
+                <th align="right" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Total</th>
+              </tr>
+            </thead>
+            <tbody>${productsHtml}</tbody>
+          </table>`
+        : `<p style="color:#516159;">Your order details are being prepared.</p>`
+    }
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:18px;background:${BRAND.cream};border-radius:14px;">
+      <tr>
+        <td style="padding:16px 18px;font-size:14px;color:#516159;">Subtotal</td>
+        <td style="padding:16px 18px;font-size:14px;text-align:right;color:${BRAND.green};">£${subtotal.toFixed(2)}</td>
+      </tr>
+      <tr>
+        <td style="padding:0 18px 16px 18px;font-size:14px;color:#516159;">Delivery</td>
+        <td style="padding:0 18px 16px 18px;font-size:14px;text-align:right;color:${BRAND.green};">£${deliveryFee.toFixed(2)}</td>
+      </tr>
+      <tr>
+        <td style="padding:0 18px 16px 18px;font-size:14px;color:#516159;">Payment</td>
+        <td style="padding:0 18px 16px 18px;font-size:14px;text-align:right;color:${BRAND.green};text-transform:capitalize;">${escapeHtml(paymentMethod)}</td>
+      </tr>
+      <tr>
+        <td style="padding:14px 18px;border-top:1px solid #e5dcc8;font-size:16px;font-weight:700;color:${BRAND.green};">Total</td>
+        <td style="padding:14px 18px;border-top:1px solid #e5dcc8;font-size:18px;font-weight:700;text-align:right;color:${BRAND.green};">£${Number(amount).toFixed(2)}</td>
+      </tr>
+    </table>
+
+    <div style="margin-top:22px;">
+      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Delivery address</div>
+      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">${billingAddress}</p>
+    </div>
+
+    <p style="margin:24px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
+      We look forward to bringing your Fodus Foods order to you soon.
+    </p>
+  `;
+
+  return emailShell({
+    title: `Order Confirmation - #${orderId}`,
+    preheader: `Your Fodus Foods order #${orderId} is confirmed`,
+    bodyHtml,
+  });
+};
+
+const buildOwnerOrderHtml = (order) => {
+  const {
+    orderId,
+    amount,
+    reference,
+    firstName,
+    lastName,
+    email,
+    phoneNumber,
+    postCode,
+    townOrCity,
+    state,
+    deliveryAddress,
+    createdAt,
+    orderProducts,
+    transaction,
+  } = order;
+
+  const orderDate = formatOrderDate(createdAt);
+  const subtotal = calcSubtotal(orderProducts, amount);
+  const deliveryFee = Math.max(0, Number(amount) - Number(subtotal));
+  const paymentMethod = transaction?.paymentMethod || 'Not specified';
+  const productsHtml = buildProductsRows(orderProducts);
+  const customerAddress = buildAddressHtml({
+    firstName,
+    lastName,
+    deliveryAddress,
+    townOrCity,
+    state,
+    postCode,
+    phoneNumber,
+    email,
+  });
+
+  const bodyHtml = `
+    <h1 style="margin:0 0 8px 0;font-size:26px;line-height:1.25;color:${BRAND.green};">New order received</h1>
+    <p style="margin:0;font-size:15px;line-height:1.6;color:#516159;">A customer just placed an order on <strong>${BRAND.name}</strong>.</p>
+
+    <div style="margin:22px 0;background:${BRAND.cream};border-radius:14px;padding:16px 18px;">
+      <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#7a6a45;">Order</div>
+      <div style="margin-top:6px;font-size:20px;font-weight:700;color:${BRAND.green};">#${escapeHtml(orderId)} · ${escapeHtml(reference || 'No reference')}</div>
+      <div style="margin-top:4px;font-size:13px;color:#6b7a72;">${escapeHtml(orderDate)} · £${Number(amount).toFixed(2)}</div>
+    </div>
+
+    <div style="background:#fff8e8;border:1px solid #f0e0b8;border-radius:12px;padding:14px 16px;margin:0 0 18px 0;color:#7a5b12;">
+      Action needed: prepare this order and arrange delivery.
+    </div>
+
+    <div style="margin-bottom:18px;">
+      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Customer</div>
+      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
+        <strong>${escapeHtml(`${firstName || ''} ${lastName || ''}`.trim())}</strong><br>
+        ${escapeHtml(email)}<br>
+        ${escapeHtml(phoneNumber)}
+      </p>
+    </div>
+
+    ${
+      productsHtml
+        ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+            <thead>
+              <tr>
+                <th align="left" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Product</th>
+                <th align="center" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Qty</th>
+                <th align="right" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Price</th>
+                <th align="right" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Total</th>
+              </tr>
+            </thead>
+            <tbody>${productsHtml}</tbody>
+          </table>`
+        : ''
+    }
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:18px;background:${BRAND.cream};border-radius:14px;">
+      <tr>
+        <td style="padding:16px 18px;font-size:14px;color:#516159;">Subtotal</td>
+        <td style="padding:16px 18px;font-size:14px;text-align:right;color:${BRAND.green};">£${subtotal.toFixed(2)}</td>
+      </tr>
+      <tr>
+        <td style="padding:0 18px 16px 18px;font-size:14px;color:#516159;">Delivery</td>
+        <td style="padding:0 18px 16px 18px;font-size:14px;text-align:right;color:${BRAND.green};">£${deliveryFee.toFixed(2)}</td>
+      </tr>
+      <tr>
+        <td style="padding:0 18px 16px 18px;font-size:14px;color:#516159;">Payment</td>
+        <td style="padding:0 18px 16px 18px;font-size:14px;text-align:right;color:${BRAND.green};text-transform:capitalize;">${escapeHtml(paymentMethod)}</td>
+      </tr>
+      <tr>
+        <td style="padding:14px 18px;border-top:1px solid #e5dcc8;font-size:16px;font-weight:700;color:${BRAND.green};">Total</td>
+        <td style="padding:14px 18px;border-top:1px solid #e5dcc8;font-size:18px;font-weight:700;text-align:right;color:${BRAND.green};">£${Number(amount).toFixed(2)}</td>
+      </tr>
+    </table>
+
+    <div style="margin-top:22px;">
+      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Delivery address</div>
+      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">${customerAddress}</p>
+    </div>
+  `;
+
+  return emailShell({
+    title: `New Order #${orderId}`,
+    preheader: `New Fodus Foods order #${orderId} from ${firstName || 'a customer'}`,
+    bodyHtml,
+  });
 };
 
 /**
@@ -84,237 +426,22 @@ const sendConfirmationEmail = async (to, emailSubject, text) => {
  */
 const sendOrderConfirmationEmail = async (orderData) => {
   try {
-    const {
-      id: orderId,
-      amount,
-      deliveryAddress,
-      reference,
-      firstName,
-      lastName,
-      email,
-      phoneNumber,
-      postCode,
-      townOrCity,
-      state,
-      createdAt,
-      order_product: orderProducts,
-      order_transaction: transaction
-    } = orderData;
-
-    // Format date
-    const orderDate = new Date(createdAt).toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    });
-
-    // Check if orderProducts exists and has data
-    if (!orderProducts || !Array.isArray(orderProducts) || orderProducts.length === 0) {
-      logger.warn(`No order products found for order #${orderId}, sending basic confirmation email`);
-      
-      // Send a basic confirmation email without product details
-      const basicHtmlContent = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Order Confirmation</title>
-          <style>
-            body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-            .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-            .header { background-color: #f8f9fa; padding: 20px; text-align: center; border-radius: 5px; }
-            .content { padding: 20px; }
-            .order-details { background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0; }
-            .footer { text-align: center; margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee; color: #666; }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <div class="header">
-              <h1>Thank you for your order!</h1>
-              <p>Hi ${firstName},</p>
-            </div>
-            
-            <div class="content">
-              <p>Thanks for your order #${orderId}. It's on-hold until we confirm that payment has been received.</p>
-              
-              <div class="order-details">
-                <h3>Order Summary</h3>
-                <p><strong>Order ID:</strong> #${orderId}</p>
-                <p><strong>Total Amount:</strong> £${amount.toFixed(2)}</p>
-                <p><strong>Order Date:</strong> ${orderDate}</p>
-                <p><strong>Payment Method:</strong> ${transaction?.paymentMethod || 'Not specified'}</p>
-              </div>
-              
-              <p>We look forward to fulfilling your order soon.</p>
-            </div>
-            
-            <div class="footer">
-              <p><strong>UK #1 African Food Store</strong></p>
-              <p>Order Reference: ${reference}</p>
-            </div>
-          </div>
-        </body>
-        </html>
-      `;
-      
-      const msg = { 
-        from: config.email.from, 
-        to: email, 
-        subject, 
-        html: basicHtmlContent 
-      };
-      
-      await transport.sendMail(msg);
-      logger.info(`Basic order confirmation email sent to ${email} for order #${orderId}`);
-      return;
+    const order = normalizeOrder(orderData);
+    if (!order.email) {
+      throw new Error(`No customer email found for order #${order.orderId}`);
     }
 
-    // Calculate subtotal
-    const subtotal = orderProducts.reduce((total, item) => {
-      return total + (item.product_order.price * item.quantity);
-    }, 0);
+    const subject = `Order confirmed · #${order.orderId} · ${BRAND.name}`;
+    const htmlContent = buildCustomerOrderHtml(order);
 
-    // Generate products HTML
-    const productsHtml = orderProducts.map(item => {
-      const product = item.product_order;
-      const itemTotal = product.price * item.quantity;
-      return `
-        <tr>
-          <td style="padding: 10px 0; border-bottom: 1px solid #eee;">${product.name}</td>
-          <td style="padding: 10px 0; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
-          <td style="padding: 10px 0; border-bottom: 1px solid #eee; text-align: right;">£${product.price.toFixed(2)}</td>
-        </tr>
-      `;
-    }).join('');
+    await transport.sendMail({
+      from: `"${BRAND.name}" <${config.email.from}>`,
+      to: order.email,
+      subject,
+      html: htmlContent,
+    });
 
-    // Generate billing address
-    const billingAddress = [
-      `${firstName || ''} ${lastName || ''}`.trim(),
-      deliveryAddress,
-      townOrCity,
-      state,
-      postCode,
-      'United Kingdom (UK)',
-      phoneNumber,
-      email
-    ].filter(Boolean).join('<br>');
-
-    const subject = `Order Confirmation - Order #${orderId}`;
-    
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Order Confirmation</title>
-        <style>
-          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-          .header { background-color: #f8f9fa; padding: 20px; text-align: center; border-radius: 5px; }
-          .content { padding: 20px; }
-          .order-details { background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0; }
-          .product-table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-          .product-table th { background-color: #f8f9fa; padding: 10px; text-align: left; border-bottom: 2px solid #ddd; }
-          .product-table td { padding: 10px 0; border-bottom: 1px solid #eee; }
-          .total-row { font-weight: bold; background-color: #f8f9fa; }
-          .billing-section { background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0; }
-          .footer { text-align: center; margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee; color: #666; }
-          .highlight { background-color: #fff3cd; padding: 15px; border-radius: 5px; margin: 20px 0; border-left: 4px solid #ffc107; }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <div class="header">
-            <h1>Thank you for your order!</h1>
-            <p>Hi ${firstName},</p>
-            <div style="background-color: #e3f2fd; padding: 15px; border-radius: 5px; margin: 15px 0; text-align: center; border: 2px solid #2196f3;">
-              <h3 style="margin: 0; color: #1976d2;">Order Reference: ${reference}</h3>
-              <p style="margin: 5px 0 0 0; color: #1976d2; font-weight: bold;">Order #${orderId}</p>
-            </div>
-          </div>
-          
-          <div class="content">
-            <p>Thanks for your order. ${transaction?.paymentMethod === 'stripe' ? 'Your payment has been received. Your order will be processed for delivery and it will be delivered in the shortest period of time.' : 'It\'s on-hold until we confirm that payment has been received.'}</p>
-            
-            ${transaction?.paymentMethod !== 'stripe' ? `
-            <div class="highlight">
-              <strong>After payment, send a screenshot of your receipt and your Order ID via WhatsApp to +447940777138. Your order will be processed once payment is confirmed.</strong>
-            </div>
-            
-            <div class="order-details">
-              <h3>Our bank details</h3>
-              <p><strong>Fodus Foods Limited:</strong><br>
-              Bank: Barclays Bank<br>
-              Account number: 23971589<br>
-              Sort code: 20-51-08</p>
-            </div>
-            ` : ''}
-            
-            <div class="order-details">
-              <h3>[Order #${orderId}] (${orderDate})</h3>
-              
-              <table class="product-table">
-                <thead>
-                  <tr>
-                    <th>Product</th>
-                    <th style="text-align: center;">Quantity</th>
-                    <th style="text-align: right;">Price</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${productsHtml}
-                </tbody>
-                <tfoot>
-                  <tr class="total-row">
-                    <td colspan="2">Subtotal:</td>
-                    <td style="text-align: right;">£${subtotal.toFixed(2)}</td>
-                  </tr>
-                  <tr>
-                    <td colspan="2">Shipping:</td>
-                    <td style="text-align: right;">Store Pickup</td>
-                  </tr>
-                  <tr>
-                    <td colspan="2">Payment method:</td>
-                    <td style="text-align: right;">${transaction.paymentMethod}</td>
-                  </tr>
-                  <tr class="total-row">
-                    <td colspan="2">Total:</td>
-                    <td style="text-align: right;">£${amount.toFixed(2)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            
-            <div class="billing-section">
-              <h3>Billing address</h3>
-              <p>${billingAddress}</p>
-            </div>
-            
-            <p>We look forward to fulfilling your order soon.</p>
-          </div>
-          
-          <div class="footer">
-            <p><strong>UK #1 African Food Store</strong></p>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-
-    // Send email with HTML content
-    const msg = { 
-      from: config.email.from, 
-      to: email, 
-      subject, 
-      html: htmlContent 
-    };
-    
-    await transport.sendMail(msg);
-    logger.info(`Order confirmation email sent to ${email} for order #${orderId}`);
-    
+    logger.info(`Order confirmation email sent to ${order.email} for order #${order.orderId}`);
   } catch (error) {
     logger.error('Error sending order confirmation email:', error);
     throw error;
@@ -328,179 +455,18 @@ const sendOrderConfirmationEmail = async (orderData) => {
  */
 const sendOrderNotificationToOwner = async (orderData) => {
   try {
-    const {
-      id: orderId,
-      amount,
-      deliveryAddress,
-      reference,
-      firstName,
-      lastName,
-      email,
-      phoneNumber,
-      postCode,
-      townOrCity,
-      state,
-      createdAt,
-      order_product: orderProducts,
-      order_transaction: transaction
-    } = orderData;
+    const order = normalizeOrder(orderData);
+    const subject = `New order #${order.orderId} · ${order.firstName || ''} ${order.lastName || ''} · ${BRAND.name}`.trim();
+    const htmlContent = buildOwnerOrderHtml(order);
 
-    // Format date
-    const orderDate = new Date(createdAt).toLocaleDateString('en-GB', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
+    await transport.sendMail({
+      from: `"${BRAND.name}" <${config.email.from}>`,
+      to: OWNER_EMAIL,
+      subject,
+      html: htmlContent,
     });
 
-    // Calculate subtotal
-    const subtotal = orderProducts ? orderProducts.reduce((total, item) => {
-      return total + (item.product_order.price * item.quantity);
-    }, 0) : amount;
-
-    // Generate products HTML
-    const productsHtml = orderProducts ? orderProducts.map(item => {
-      const product = item.product_order;
-      return `
-        <tr>
-          <td style="padding: 10px 0; border-bottom: 1px solid #eee;">${product.name}</td>
-          <td style="padding: 10px 0; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
-          <td style="padding: 10px 0; border-bottom: 1px solid #eee; text-align: right;">£${product.price.toFixed(2)}</td>
-        </tr>
-      `;
-    }).join('') : '';
-
-    // Generate customer address
-    const customerAddress = [
-      `${firstName || ''} ${lastName || ''}`.trim(),
-      deliveryAddress,
-      townOrCity,
-      state,
-      postCode,
-      'United Kingdom (UK)',
-      phoneNumber,
-      email
-    ].filter(Boolean).join('<br>');
-
-    const subject = `🛒 New Order #${orderId} - ${firstName} ${lastName}`;
-    
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>New Order Notification</title>
-        <style>
-          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-          .header { background-color: #28a745; color: white; padding: 20px; text-align: center; border-radius: 5px; }
-          .content { padding: 20px; }
-          .order-details { background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 20px 0; }
-          .product-table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-          .product-table th { background-color: #f8f9fa; padding: 10px; text-align: left; border-bottom: 2px solid #ddd; }
-          .product-table td { padding: 10px 0; border-bottom: 1px solid #eee; }
-          .total-row { font-weight: bold; background-color: #f8f9fa; }
-          .customer-section { background-color: #e3f2fd; padding: 15px; border-radius: 5px; margin: 20px 0; }
-          .footer { text-align: center; margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee; color: #666; }
-          .urgent { background-color: #fff3cd; padding: 15px; border-radius: 5px; margin: 20px 0; border-left: 4px solid #ffc107; }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <div class="header">
-            <h1>🛒 New Order Received!</h1>
-            <p>Order #${orderId} - ${orderDate}</p>
-          </div>
-          
-          <div class="content">
-            <div class="urgent">
-              <strong>⚠️ Action Required:</strong> Process this order and prepare for delivery.
-            </div>
-            
-            <div class="customer-section">
-              <h3>👤 Customer Information</h3>
-              <p><strong>Name:</strong> ${firstName} ${lastName}</p>
-              <p><strong>Email:</strong> ${email}</p>
-              <p><strong>Phone:</strong> ${phoneNumber}</p>
-              <p><strong>Order Reference:</strong> ${reference}</p>
-            </div>
-            
-            <div class="order-details">
-              <h3>📦 Order Details</h3>
-              
-              ${orderProducts ? `
-              <table class="product-table">
-                <thead>
-                  <tr>
-                    <th>Product</th>
-                    <th style="text-align: center;">Quantity</th>
-                    <th style="text-align: right;">Price</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${productsHtml}
-                </tbody>
-                <tfoot>
-                  <tr class="total-row">
-                    <td colspan="2">Subtotal:</td>
-                    <td style="text-align: right;">£${subtotal.toFixed(2)}</td>
-                  </tr>
-                  <tr>
-                    <td colspan="2">Shipping:</td>
-                    <td style="text-align: right;">Store Pickup</td>
-                  </tr>
-                  <tr>
-                    <td colspan="2">Payment method:</td>
-                    <td style="text-align: right;">${transaction?.paymentMethod || 'Not specified'}</td>
-                  </tr>
-                  <tr class="total-row">
-                    <td colspan="2">Total:</td>
-                    <td style="text-align: right;">£${amount.toFixed(2)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-              ` : `
-              <p><strong>Total Amount:</strong> £${amount.toFixed(2)}</p>
-              <p><strong>Payment Method:</strong> ${transaction?.paymentMethod || 'Not specified'}</p>
-              `}
-            </div>
-            
-            <div class="customer-section">
-              <h3>📍 Delivery Address</h3>
-              <p>${customerAddress}</p>
-            </div>
-            
-            <div class="urgent">
-              <strong>📞 Next Steps:</strong>
-              <ul>
-                <li>Prepare the order items</li>
-                <li>Contact customer if needed: ${phoneNumber}</li>
-                <li>Arrange delivery or pickup</li>
-                <li>Update order status in admin panel</li>
-              </ul>
-            </div>
-          </div>
-          
-          <div class="footer">
-            <p><strong>UK #1 African Food Store</strong></p>
-            <p>Order Management System</p>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
-
-    // Send email to owner
-    const msg = { 
-      from: config.email.from, 
-      to: 'ediblesbyfodus@gmail.com', 
-      subject, 
-      html: htmlContent 
-    };
-    
-    await transport.sendMail(msg);
-    logger.info(`Order notification sent to owner for order #${orderId}`);
-    
+    logger.info(`Order notification sent to owner (${OWNER_EMAIL}) for order #${order.orderId}`);
   } catch (error) {
     logger.error('Error sending order notification to owner:', error);
     throw error;
@@ -514,5 +480,10 @@ module.exports = {
   sendVerificationEmail,
   sendConfirmationEmail,
   sendOrderConfirmationEmail,
-  sendOrderNotificationToOwner
+  sendOrderNotificationToOwner,
+  // exported for local preview generation
+  buildCustomerOrderHtml,
+  buildOwnerOrderHtml,
+  BRAND,
+  OWNER_EMAIL,
 };

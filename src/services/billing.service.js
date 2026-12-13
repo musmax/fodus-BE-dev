@@ -84,6 +84,10 @@ const initializeOrderTransaction = async (transactionBody) => {
       reference: orderReference,
       payment_intent_id: payment.data.payment_intent_id,
       deliveryAddress,
+      townOrCity: currentUser.cityTown || currentUser.townOrCity,
+      postCode: currentUser.postCode,
+      state: currentUser.state,
+      country: currentUser.country || 'United Kingdom',
       order_notes: currentUser.order_notes,
     });
     await Promise.all(
@@ -195,12 +199,14 @@ const initializeOrderTransaction = async (transactionBody) => {
       lastName: currentUser.lastName,
       email: currentUser.email,
       phoneNumber: currentUser.phoneNumber,
-      cityTown: currentUser.cityTown,
+      townOrCity: currentUser.cityTown || currentUser.townOrCity,
       postCode: currentUser.postCode,
       state: currentUser.state,
+      country: currentUser.country || 'United Kingdom',
       amount: orderTotalAmount,
       reference: orderReference,
-      deliveryAddress
+      deliveryAddress,
+      order_notes: currentUser.order_notes,
     });
     await Promise.all(
       paymentObjects.map(async (productObject) => {
@@ -316,8 +322,17 @@ const verifyStripeOrderTransaction = async (paymentIntentId) => {
 
   }
 
-  // console.log(verifyTransaction);
-  return verifyTransaction;
+  return {
+    ...verifyTransaction,
+    order: {
+      id: order.id,
+      reference: order.reference,
+      amount: order.amount,
+      email: order.email,
+      firstName: order.firstName,
+      lastName: order.lastName,
+    },
+  };
 }
 
 /**
@@ -531,6 +546,95 @@ const fetchOrderById = async (id) => {
   return order;
 };
 
+const resolvePublicOrderStatus = (order) => {
+  if (order.isDelivered) {
+    return { key: 'delivered', label: 'Delivered' };
+  }
+  const paymentStatus = order.order_transaction?.status;
+  if (paymentStatus === 'success' || order.status === 'confirmed') {
+    return { key: 'processing', label: 'Being prepared' };
+  }
+  if (paymentStatus === 'offline-payment') {
+    return { key: 'awaiting_payment', label: 'Awaiting payment confirmation' };
+  }
+  if (paymentStatus === 'pending') {
+    return { key: 'payment_pending', label: 'Payment pending' };
+  }
+  return { key: 'received', label: 'Order received' };
+};
+
+/**
+ * Public order tracking by reference (or order id)
+ * @param {string} reference
+ * @returns {Promise<Object>}
+ */
+const trackOrderByReference = async (reference) => {
+  const cleaned = String(reference || '').trim();
+  if (!cleaned) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Order reference is required');
+  }
+
+  const include = [
+    {
+      association: 'order_transaction',
+      attributes: ['id', 'status', 'paymentMethod', 'amount', 'reference'],
+    },
+    {
+      association: 'order_product',
+      include: [
+        {
+          association: 'product_order',
+          attributes: ['id', 'name', 'price', 'productImage'],
+        },
+      ],
+    },
+  ];
+
+  let order = await Order.findOne({
+    where: { reference: cleaned },
+    include,
+  });
+
+  if (!order && /^\d+$/.test(cleaned)) {
+    order = await Order.findByPk(cleaned, { include });
+  }
+
+  if (!order) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'No order found for that reference');
+  }
+
+  const status = resolvePublicOrderStatus(order);
+  const products = (order.order_product || []).map((item) => ({
+    name: item.product_order?.name || 'Product',
+    quantity: item.quantity,
+    price: Number(item.product_order?.price || 0),
+    image: item.product_order?.productImage || null,
+  }));
+
+  return {
+    id: order.id,
+    reference: order.reference,
+    status: status.key,
+    statusLabel: status.label,
+    amount: Number(order.amount || 0),
+    createdAt: order.createdAt,
+    firstName: order.firstName,
+    lastName: order.lastName,
+    email: order.email,
+    phoneNumber: order.phoneNumber,
+    deliveryAddress: order.deliveryAddress,
+    townOrCity: order.townOrCity,
+    state: order.state,
+    postCode: order.postCode,
+    country: order.country || 'United Kingdom',
+    deliveryNote: order.deliveryNoteTracker || null,
+    isDelivered: Boolean(order.isDelivered),
+    paymentMethod: order.order_transaction?.paymentMethod || null,
+    paymentStatus: order.order_transaction?.status || null,
+    products,
+  };
+};
+
 /**
  * Fetch a Order by id
  * @param {number} id
@@ -597,13 +701,12 @@ module.exports = {
   fetchTransactions,
   fetchAllOrders,
   fetchOrderById,
+  trackOrderByReference,
   updateOrderTracker,
   fetchTransactionById,
   initializeWalletTransaction,
   transferFromWallet,
   fetchWalletById,
-  fetchTransactionById,
-  transferFromWallet,
   initializeOrderTransaction,
   verifyStripeOrderTransaction
 };
