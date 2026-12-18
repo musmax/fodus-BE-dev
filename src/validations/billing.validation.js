@@ -41,6 +41,8 @@ const getOrders = {
     cityTown: Joi.string(),
     postCode: Joi.string(),
     state: Joi.string(),
+    page: Joi.number().integer().min(1),
+    paginate: Joi.number().integer().min(1),
   }),
 };
 
@@ -89,6 +91,15 @@ const updateOrderTracker = {
   }),
 };
 
+const updateOrderStatus = {
+  params: Joi.object().keys({
+    id: Joi.string().required(),
+  }),
+  body: Joi.object().keys({
+    orderStatus: Joi.string().valid('pending', 'preparing', 'out_for_delivery', 'delivered').required(),
+  }),
+};
+
 
 
 module.exports = {
@@ -99,5 +110,6 @@ module.exports = {
   verifyTransaction,
   getTransactionById,
   updateOrderTracker,
+  updateOrderStatus,
   getTransactions
 };

@@ -8,6 +8,10 @@ const { Product } = require('./models/product.model');
 const { initializeBackupCron, runBackupNow } = require('./cron/backup.cron');
 const { Order } = require('./models/order.model');
 const { AuditTrail } = require('./models/auditTrail.model');
+const { Banner } = require('./models/banner.model');
+const { Campaign } = require('./models/campaign.model');
+const { CampaignUnsubscribe } = require('./models/campaignUnsubscribe.model');
+const { resumeSendingCampaigns } = require('./services/campaign.service');
 
 let server;
 
@@ -19,9 +23,17 @@ try {
   association();
 
   // sync database
-  AuditTrail.sync({
-    alter: true,
-  });
+  // AuditTrail.sync({
+  //   alter: true,
+  // });
+
+  // Order.sync({
+  //   alter: true,
+  // });
+
+  Banner.sync();
+  Campaign.sync();
+  CampaignUnsubscribe.sync();
 
   // intit DB
   sequelize
@@ -36,6 +48,9 @@ try {
         initializeDatabase()
           .then(() => {
             logger.info('Database initialization complete'.bgBlue); // bgBlue is a color code for blue background
+            return resumeSendingCampaigns().catch((error) => {
+              logger.error('Could not resume campaigns:', error);
+            });
           })
           .catch((error) => {
             logger.error('Error initializing database:', error);

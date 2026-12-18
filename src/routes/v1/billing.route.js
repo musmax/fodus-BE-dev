@@ -31,6 +31,10 @@ router
   .get(auth(), validate(billingValidation.getOrderById), billingController.fetchOrderById);
 
 router
+  .route('/order/:id/status')
+  .patch(auth(), validate(billingValidation.updateOrderStatus), billingController.updateOrderStatus);
+
+router
   .route('/transaction/:id')
   .get(auth(), validate(billingValidation.getTransactionById), billingController.fetchTransactionById);
 

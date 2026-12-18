@@ -473,6 +473,238 @@ const sendOrderNotificationToOwner = async (orderData) => {
   }
 };
 
+const buildOrderItemsTable = (orderProducts) => {
+  const productsHtml = buildProductsRows(orderProducts);
+  if (!productsHtml) return '';
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;border-collapse:collapse;">
+    <thead>
+      <tr>
+        <th align="left" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Product</th>
+        <th align="center" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Qty</th>
+        <th align="right" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Price</th>
+        <th align="right" style="padding:0 0 10px 0;border-bottom:2px solid ${BRAND.gold};font-size:12px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;">Total</th>
+      </tr>
+    </thead>
+    <tbody>${productsHtml}</tbody>
+  </table>`;
+};
+
+const buildOutForDeliveryHtml = (order) => {
+  const {
+    orderId,
+    reference,
+    firstName,
+    lastName,
+    email,
+    phoneNumber,
+    postCode,
+    townOrCity,
+    state,
+    deliveryAddress,
+    createdAt,
+    orderProducts,
+  } = order;
+
+  const addressHtml = buildAddressHtml({
+    firstName,
+    lastName,
+    deliveryAddress,
+    townOrCity,
+    state,
+    postCode,
+    phoneNumber,
+    email,
+  });
+
+  const bodyHtml = `
+    <div style="text-align:center;margin-bottom:8px;">
+      <div style="display:inline-block;background:${BRAND.cream};color:${BRAND.gold};border-radius:999px;padding:6px 14px;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;font-weight:700;">On the way</div>
+    </div>
+    <h1 style="margin:10px 0 8px 0;font-size:28px;line-height:1.25;color:${BRAND.green};text-align:center;">Your order is on the way</h1>
+    <p style="margin:0 0 18px 0;font-size:15px;line-height:1.7;color:#516159;text-align:center;">
+      Hi ${escapeHtml(firstName || 'there')}, your ${BRAND.name} order has left our kitchen and is heading to you.
+    </p>
+
+    <div style="background:linear-gradient(180deg,#f4faf6 0%,${BRAND.cream} 100%);border:1px solid #dce8e1;border-radius:16px;padding:20px 18px;text-align:center;margin:0 0 20px 0;">
+      <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#7a6a45;">Order reference</div>
+      <div style="margin-top:6px;font-size:22px;font-weight:700;color:${BRAND.green};">${escapeHtml(reference || `#${orderId}`)}</div>
+      <div style="margin-top:4px;font-size:13px;color:#6b7a72;">Order #${escapeHtml(orderId)} · ${escapeHtml(formatOrderDate(createdAt))}</div>
+    </div>
+
+    <div style="background:#eaf6ef;border:1px solid #cfe8d8;border-radius:12px;padding:14px 16px;margin:0 0 20px 0;color:${BRAND.green};">
+      Please keep your phone close. Our rider may call when they arrive.
+    </div>
+
+    ${buildOrderItemsTable(orderProducts)}
+
+    <div style="margin-top:22px;">
+      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Delivery address</div>
+      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">${addressHtml}</p>
+    </div>
+
+    <p style="margin:24px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
+      Thank you for choosing ${BRAND.name}. We hope this delivery brings a little homemade comfort to your table.
+    </p>
+  `;
+
+  return emailShell({
+    title: `Your order is on the way · #${orderId}`,
+    preheader: `Your Fodus Foods order #${orderId} is out for delivery`,
+    bodyHtml,
+  });
+};
+
+const buildDeliveredThankYouHtml = (order) => {
+  const { orderId, reference, firstName, createdAt, orderProducts } = order;
+  const firstItem = (orderProducts || [])
+    .map((item) => item.product_order?.name || item.product?.name)
+    .filter(Boolean)[0];
+
+  const bodyHtml = `
+    <div style="text-align:center;margin-bottom:8px;">
+      <div style="display:inline-block;background:${BRAND.cream};color:${BRAND.gold};border-radius:999px;padding:6px 14px;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;font-weight:700;">Delivered</div>
+    </div>
+    <h1 style="margin:10px 0 8px 0;font-size:28px;line-height:1.25;color:${BRAND.green};text-align:center;">Thank you for patronising us</h1>
+    <p style="margin:0 0 18px 0;font-size:15px;line-height:1.7;color:#516159;text-align:center;">
+      Hi ${escapeHtml(firstName || 'there')}, your order has been delivered. Thank you for supporting ${BRAND.name}.
+    </p>
+
+    <div style="background:${BRAND.cream};border-radius:16px;padding:20px 18px;text-align:center;margin:0 0 20px 0;">
+      <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#7a6a45;">Order reference</div>
+      <div style="margin-top:6px;font-size:22px;font-weight:700;color:${BRAND.green};">${escapeHtml(reference || `#${orderId}`)}</div>
+      <div style="margin-top:4px;font-size:13px;color:#6b7a72;">Order #${escapeHtml(orderId)} · ${escapeHtml(formatOrderDate(createdAt))}</div>
+    </div>
+
+    <div style="background:#eaf6ef;border:1px solid #cfe8d8;border-radius:12px;padding:16px 18px;margin:0 0 20px 0;color:${BRAND.green};">
+      We hope you enjoy every bite${firstItem ? ` of your ${escapeHtml(firstItem)}` : ''}. If anything is not quite right, reply to this email and we will help.
+    </div>
+
+    ${buildOrderItemsTable(orderProducts)}
+
+    <div style="text-align:center;margin-top:26px;">
+      <a href="${BRAND.site}" style="display:inline-block;background:${BRAND.green};color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;">
+        Order again
+      </a>
+    </div>
+
+    <p style="margin:24px 0 0 0;font-size:14px;line-height:1.7;color:#516159;text-align:center;">
+      With warmth from the ${BRAND.name} kitchen.
+    </p>
+  `;
+
+  return emailShell({
+    title: `Thank you from ${BRAND.name}`,
+    preheader: `Thank you for ordering from Fodus Foods. Your order #${orderId} has been delivered.`,
+    bodyHtml,
+  });
+};
+
+const sendCustomerStatusEmail = async ({ orderData, subject, html, logLabel }) => {
+  const order = normalizeOrder(orderData);
+  if (!order.email) {
+    throw new Error(`No customer email found for order #${order.orderId}`);
+  }
+
+  await transport.sendMail({
+    from: `"${BRAND.name}" <${config.email.from}>`,
+    to: order.email,
+    subject,
+    html,
+  });
+
+  logger.info(`${logLabel} sent to ${order.email} for order #${order.orderId}`);
+};
+
+const sendOrderOutForDeliveryEmail = async (orderData) => {
+  try {
+    const order = normalizeOrder(orderData);
+    await sendCustomerStatusEmail({
+      orderData,
+      subject: `Your order is on the way · #${order.orderId} · ${BRAND.name}`,
+      html: buildOutForDeliveryHtml(order),
+      logLabel: 'Out for delivery email',
+    });
+  } catch (error) {
+    logger.error('Error sending out for delivery email:', error);
+    throw error;
+  }
+};
+
+const sendOrderDeliveredThankYouEmail = async (orderData) => {
+  try {
+    const order = normalizeOrder(orderData);
+    await sendCustomerStatusEmail({
+      orderData,
+      subject: `Thank you for patronising us · #${order.orderId} · ${BRAND.name}`,
+      html: buildDeliveredThankYouHtml(order),
+      logLabel: 'Delivered thank-you email',
+    });
+  } catch (error) {
+    logger.error('Error sending delivered thank-you email:', error);
+    throw error;
+  }
+};
+
+const bodyToHtml = (body) =>
+  String(body || '')
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean)
+    .map(
+      (paragraph) =>
+        `<p style="margin:0 0 16px 0;font-size:15px;line-height:1.7;color:#516159;">${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`
+    )
+    .join('');
+
+const buildCampaignHtml = ({ firstName, subject, body, banner, unsubscribeUrl }) => {
+  const shopUrl = banner?.link_url || BRAND.site;
+  const bannerHtml = banner
+    ? `
+    <div style="margin:8px 0 22px 0;border-radius:16px;overflow:hidden;background:${escapeHtml(banner.bg_color || BRAND.green)};">
+      ${
+        banner.image_url
+          ? `<a href="${escapeHtml(shopUrl)}" style="display:block;"><img src="${escapeHtml(banner.image_url)}" alt="${escapeHtml(banner.title || 'Fodus Foods')}" style="display:block;width:100%;max-height:240px;object-fit:cover;border:0;"></a>`
+          : ''
+      }
+      <div style="padding:16px 18px;color:#ffffff;">
+        <div style="font-size:18px;font-weight:700;">${escapeHtml(banner.title || '')}</div>
+        ${banner.message ? `<div style="margin-top:6px;font-size:14px;line-height:1.6;color:#f4efe4;">${escapeHtml(banner.message)}</div>` : ''}
+      </div>
+    </div>`
+    : '';
+
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:16px;line-height:1.7;color:${BRAND.green};">Hi ${escapeHtml(firstName || 'there')},</p>
+    ${bodyToHtml(body)}
+    ${bannerHtml}
+    <div style="text-align:center;margin:26px 0 8px 0;">
+      <a href="${escapeHtml(shopUrl)}" style="display:inline-block;background:${BRAND.green};color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;">
+        Visit Fodus Foods
+      </a>
+    </div>
+    <p style="margin:24px 0 0 0;font-size:12px;line-height:1.6;color:#7a8680;text-align:center;">
+      You are receiving this because you shop with ${BRAND.name}.
+      <a href="${escapeHtml(unsubscribeUrl)}" style="color:${BRAND.green};">Unsubscribe from campaign emails</a>
+    </p>
+  `;
+
+  return emailShell({
+    title: subject,
+    preheader: String(body || '').replace(/\s+/g, ' ').slice(0, 120),
+    bodyHtml,
+  });
+};
+
+const sendCampaignEmail = async ({ to, firstName, subject, body, banner, unsubscribeUrl }) => {
+  await transport.sendMail({
+    from: `"${BRAND.name}" <${config.email.from}>`,
+    to,
+    subject,
+    html: buildCampaignHtml({ firstName, subject, body, banner, unsubscribeUrl }),
+  });
+  logger.info(`Campaign email sent to ${to}`);
+};
+
 module.exports = {
   transport,
   sendEmail,
@@ -481,9 +713,15 @@ module.exports = {
   sendConfirmationEmail,
   sendOrderConfirmationEmail,
   sendOrderNotificationToOwner,
+  sendOrderOutForDeliveryEmail,
+  sendOrderDeliveredThankYouEmail,
+  sendCampaignEmail,
+  buildCampaignHtml,
   // exported for local preview generation
   buildCustomerOrderHtml,
   buildOwnerOrderHtml,
+  buildOutForDeliveryHtml,
+  buildDeliveredThankYouHtml,
   BRAND,
   OWNER_EMAIL,
 };

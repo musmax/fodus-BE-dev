@@ -16,6 +16,10 @@ const Order = sequelize.define('order', {
     type: DataTypes.BOOLEAN,
     defaultValue: false,
   },
+  orderStatus: {
+    type: DataTypes.STRING,
+    defaultValue: 'pending',
+  },
   deliveryNoteTracker: {
     type: DataTypes.STRING,
   },

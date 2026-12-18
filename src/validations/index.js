@@ -11,3 +11,5 @@ module.exports.ratingValidation = require('./rating.validation');
 module.exports.billingValidation = require('./billing.validation');
 module.exports.feedbackValidation = require('./feedback.validation');
 module.exports.deliveryFeeValidation = require('./deliveryFee.validation');
+module.exports.bannerValidation = require('./banner.validation');
+module.exports.campaignValidation = require('./campaign.validation');

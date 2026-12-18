@@ -10,7 +10,14 @@ const { initializePaystackTransaction, verifyPayment } = require('./paystack.ser
 const { initializeStripeTransaction, verifyStripePayment, handleStripeWebhook, refundStripePayment } = require('./stripe');
 const { fetchProductById } = require('./product.service');
 const { Wallet } = require('../models/wallet.model');
-const { sendConfirmationEmail, sendOrderConfirmationEmail, sendOrderNotificationToOwner } = require('./email.service');
+const {
+  sendConfirmationEmail,
+  sendOrderConfirmationEmail,
+  sendOrderNotificationToOwner,
+  sendOrderOutForDeliveryEmail,
+  sendOrderDeliveredThankYouEmail,
+} = require('./email.service');
+const logger = require('../config/logger');
 const emailQueue = require('./emailQueue.service');
 const { Product } = require('../models/product.model');
 
@@ -546,21 +553,22 @@ const fetchOrderById = async (id) => {
   return order;
 };
 
+const ORDER_STATUS_LABELS = {
+  pending: 'New order',
+  preparing: 'Preparing',
+  out_for_delivery: 'Out for delivery',
+  delivered: 'Delivered',
+};
+
 const resolvePublicOrderStatus = (order) => {
+  const orderStatus = order.orderStatus || (order.isDelivered ? 'delivered' : 'pending');
+  if (ORDER_STATUS_LABELS[orderStatus]) {
+    return { key: orderStatus, label: ORDER_STATUS_LABELS[orderStatus] };
+  }
   if (order.isDelivered) {
     return { key: 'delivered', label: 'Delivered' };
   }
-  const paymentStatus = order.order_transaction?.status;
-  if (paymentStatus === 'success' || order.status === 'confirmed') {
-    return { key: 'processing', label: 'Being prepared' };
-  }
-  if (paymentStatus === 'offline-payment') {
-    return { key: 'awaiting_payment', label: 'Awaiting payment confirmation' };
-  }
-  if (paymentStatus === 'pending') {
-    return { key: 'payment_pending', label: 'Payment pending' };
-  }
-  return { key: 'received', label: 'Order received' };
+  return { key: 'pending', label: 'New order' };
 };
 
 /**
@@ -695,6 +703,53 @@ const updateOrderTracker = async (id, updateBody) => {
   return order;
 };
 
+const canMoveOrderStatus = (from, to) => {
+  if (from === to) return true;
+  if (from === 'delivered') return false;
+  if (from === 'out_for_delivery') return to === 'delivered';
+  return true;
+};
+
+const updateOrderStatus = async (id, orderStatus) => {
+  const allowed = ['pending', 'preparing', 'out_for_delivery', 'delivered'];
+  if (!allowed.includes(orderStatus)) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Invalid order status');
+  }
+  const order = await fetchOrderById(id);
+  const previousStatus = order.orderStatus || (order.isDelivered ? 'delivered' : 'pending');
+  if (!canMoveOrderStatus(previousStatus, orderStatus)) {
+    throw new ApiError(
+      httpStatus.BAD_REQUEST,
+      previousStatus === 'delivered'
+        ? 'This order is already delivered and the status cannot be changed'
+        : 'Out for delivery cannot be reversed. You can only mark this order as delivered'
+    );
+  }
+  await order.update({
+    orderStatus,
+    isDelivered: orderStatus === 'delivered',
+  });
+  const updatedOrder = await fetchOrderById(id);
+
+  if (previousStatus !== 'out_for_delivery' && orderStatus === 'out_for_delivery') {
+    try {
+      await sendOrderOutForDeliveryEmail(updatedOrder);
+    } catch (error) {
+      logger.error(`Failed to send out for delivery email for order #${id}:`, error);
+    }
+  }
+
+  if (previousStatus !== 'delivered' && orderStatus === 'delivered') {
+    try {
+      await sendOrderDeliveredThankYouEmail(updatedOrder);
+    } catch (error) {
+      logger.error(`Failed to send delivered thank-you email for order #${id}:`, error);
+    }
+  }
+
+  return updatedOrder;
+};
+
 
 module.exports = {
   verifyTransaction,
@@ -703,6 +758,7 @@ module.exports = {
   fetchOrderById,
   trackOrderByReference,
   updateOrderTracker,
+  updateOrderStatus,
   fetchTransactionById,
   initializeWalletTransaction,
   transferFromWallet,

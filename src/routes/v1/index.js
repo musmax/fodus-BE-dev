@@ -17,6 +17,10 @@ const feedbackRoute = require('./feedback.route');
 const emailQueueRoute = require('./emailQueue.route');
 const deliveryFeeRoute = require('./deliveryFee.route');
 const shopStatsRoute = require('./shopStats.route');
+const bannerRoute = require('./banner.route');
+const adminBannerRoute = require('./adminBanner.route');
+const campaignRoute = require('./campaign.route');
+const adminCampaignRoute = require('./adminCampaign.route');
 
 const router = express.Router();
 
@@ -84,6 +88,22 @@ const defaultRoutes = [
   {
     path: '/shop-stats',
     route: shopStatsRoute,
+  },
+  {
+    path: '/banners',
+    route: bannerRoute,
+  },
+  {
+    path: '/admin/banners',
+    route: adminBannerRoute,
+  },
+  {
+    path: '/campaigns',
+    route: campaignRoute,
+  },
+  {
+    path: '/admin/campaigns',
+    route: adminCampaignRoute,
   },
 ];
 

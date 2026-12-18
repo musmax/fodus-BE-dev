@@ -17,3 +17,5 @@ module.exports.stripeService = require('./stripe');
 module.exports.feedbackService = require('./feedback.service');
 module.exports.emailQueueService = require('./emailQueue.service');
 module.exports.deliveryFeeService = require('./deliveryFee.service');
+module.exports.bannerService = require('./banner.service');
+module.exports.campaignService = require('./campaign.service');

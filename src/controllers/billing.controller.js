@@ -95,6 +95,15 @@ const updateOrderTracker = catchAsync(async (req, res) => {
   });
 });
 
+const updateOrderStatus = catchAsync(async (req, res) => {
+  const order = await billingService.updateOrderStatus(req.params.id, req.body.orderStatus);
+  res.status(httpStatus.OK).send({
+    success: true,
+    message: 'Order status updated successfully',
+    data: order,
+  });
+});
+
 const fetchTransactionById = catchAsync(async (req, res) => {
   const transaction = await billingService.fetchTransactionById(req.params.id);
   res.status(httpStatus.OK).send({
@@ -113,6 +122,7 @@ module.exports = {
   fetchOrderById,
   trackOrder,
   updateOrderTracker,
+  updateOrderStatus,
   transferFromWallet,
   initializeWalletTransaction,
   fetchTransactionById,

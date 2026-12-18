@@ -14,3 +14,5 @@ module.exports.feedbackController = require('./feedback.controller');
 module.exports.emailQueueController = require('./emailQueue.controller');
 module.exports.deliveryFeeController = require('./deliveryFee.controller');
 module.exports.shopStatsController = require('./shopStats.controller');
+module.exports.bannerController = require('./banner.controller');
+module.exports.campaignController = require('./campaign.controller');
