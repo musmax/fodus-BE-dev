@@ -24,6 +24,7 @@ const createProduct = {
         description: Joi.string().allow('', null),
         images: Joi.array().items(Joi.string().min(1)),
         quantity: Joi.number().integer(),
+        weight: Joi.number().positive(),
       })
     ),
   }),
@@ -79,6 +80,7 @@ const updateProductById = {
         description: Joi.string().allow('', null),
         images: Joi.array().items(Joi.string().min(1)),
         quantity: Joi.number().integer(),
+        weight: Joi.number().positive(),
       })
     ),
   }),

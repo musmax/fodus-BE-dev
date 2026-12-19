@@ -2,19 +2,20 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const { variableValidation } = require('../../validations');
 const { variableController } = require('../../controllers');
+const auth = require('../../middlewares/auth');
 
 const router = express.Router();
 
 router
   .route('/')
-  .post(validate(variableValidation.createVariable), variableController.createVariable)
-  .get(validate(variableValidation.getVariables), variableController.getVariables);
+  .post(auth(), validate(variableValidation.createVariable), variableController.createVariable)
+  .get(auth(), validate(variableValidation.getVariables), variableController.getVariables);
 
 router
   .route('/:variableId')
-  .get(validate(variableValidation.getVariable), variableController.getVariableById)
-  .patch(validate(variableValidation.updateVariableById), variableController.updateVariableById)
-  .delete(validate(variableValidation.deleteVariableById), variableController.deleteVariableById);
+  .get(auth(), validate(variableValidation.getVariable), variableController.getVariableById)
+  .patch(auth(), validate(variableValidation.updateVariableById), variableController.updateVariableById)
+  .delete(auth(), validate(variableValidation.deleteVariableById), variableController.deleteVariableById);
 
 module.exports = router;
 

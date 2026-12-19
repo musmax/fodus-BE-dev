@@ -4,6 +4,7 @@ const upload = require('../../config/multer');
 // const auth = require('../../middlewares/auth');
 const authValidation = require('../../validations/auth.validation');
 const authController = require('../../controllers/auth.controller');
+const { passwordResetLimiter } = require('../../middlewares/rateLimiter');
 
 const router = express.Router();
 
@@ -11,8 +12,8 @@ const router = express.Router();
 router.post('/login', validate(authValidation.login), authController.login);
 router.post('/logout', validate(authValidation.logout), authController.logout);
 router.post('/refresh-tokens', validate(authValidation.refreshTokens), authController.refreshTokens);
-router.post('/forgot-password', validate(authValidation.forgotPassword), authController.forgotPassword);
-router.post('/reset-password', validate(authValidation.resetPassword), authController.resetPassword);
+router.post('/forgot-password', passwordResetLimiter, validate(authValidation.forgotPassword), authController.forgotPassword);
+router.post('/reset-password', passwordResetLimiter, validate(authValidation.resetPassword), authController.resetPassword);
 router.post(
   '/send-verification-email',
   validate(authValidation.sendVerificationEmail),

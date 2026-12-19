@@ -94,17 +94,25 @@ const verifyStripePayment = async (paymentIntentId) => {
  * @param {string} webhookSecret - Stripe webhook secret
  * @returns {Promise<object>}
  */
+const constructWebhookEvent = (req, webhookSecret) => {
+    if (!webhookSecret) {
+        throw new ApiError(httpStatus.SERVICE_UNAVAILABLE, 'Stripe webhook is not configured');
+    }
+    const signature = req.headers['stripe-signature'];
+    if (!signature) {
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Webhook signature verification failed');
+    }
+    try {
+        return stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
+    } catch (err) {
+        logger.error('Webhook signature verification failed');
+        throw new ApiError(httpStatus.BAD_REQUEST, 'Webhook signature verification failed');
+    }
+};
+
 const handleStripeWebhook = async (req, webhookSecret) => {
     try {
-        const sig = req.headers['stripe-signature'];
-        let event;
-
-        try {
-            event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
-        } catch (err) {
-            logger.error('Webhook signature verification failed:', err);
-            throw new ApiError(httpStatus.BAD_REQUEST, 'Webhook signature verification failed');
-        }
+        const event = constructWebhookEvent(req, webhookSecret);
 
         // Handle the event
         switch (event.type) {
@@ -214,6 +222,7 @@ const refundStripePayment = async (paymentIntentId, amount = null) => {
 module.exports = {
     initializeStripeTransaction,
     verifyStripePayment,
+    constructWebhookEvent,
     handleStripeWebhook,
     createStripeCustomer,
     refundStripePayment,

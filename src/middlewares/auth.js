@@ -19,6 +19,14 @@ const getRolesAndPermissions = async (user) => {
   return { roles, permissionsValue };
 };
 
+const isAdminUser = (user) => {
+  if (!user) return false;
+  const roles = Array.isArray(user.roles)
+    ? user.roles.map((role) => (typeof role === 'string' ? role : role.name || role.dataValues?.name))
+    : [];
+  return user.userType === 'admin' || roles.includes('admin');
+};
+
 const verifyCallback = (req, resolve, reject, requiredRights, isOptional = false) => async (err, user, info) => {
   if (err || info || !user) {
     if (isOptional) {
@@ -39,9 +47,17 @@ const verifyCallback = (req, resolve, reject, requiredRights, isOptional = false
   user.dataValues.roles = roles;
   req.user = user;
 
+  if (isOptional) {
+    return resolve();
+  }
+
   // return user email if email is not verified in resolve
   if (!user.isEmailVerified) {
     return reject(new ApiError(httpStatus.UNAUTHORIZED, `Please check the verification email sent to ${user.email}`));
+  }
+
+  if (!isAdminUser(user)) {
+    return reject(new ApiError(httpStatus.FORBIDDEN, 'Forbidden'));
   }
 
   if (requiredRights.length) {
@@ -71,3 +87,4 @@ const auth =
   };
 
 module.exports = auth;
+module.exports.isAdminUser = isAdminUser;

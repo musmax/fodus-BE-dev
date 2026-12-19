@@ -2,13 +2,13 @@ const Joi = require('joi');
 
 const createOrder = {
   body: Joi.object().keys({
-    paymentMethod: Joi.string().valid('paystack', 'flutterwave', 'wallet', 'monify', 'stripe', 'offline').required(),
+    paymentMethod: Joi.string().valid('stripe').required(),
     deliveryAddress: Joi.string().required(),
     deliveryFee: Joi.number().min(0),
     currentUser: Joi.object().keys({
       firstName: Joi.string().required(),
       lastName: Joi.string().required(),
-      email: Joi.string().required(),
+      email: Joi.string().email().required(),
       phoneNumber: Joi.string().required(),
       cityTown: Joi.string().required(),
       postCode: Joi.string().required(),
@@ -19,8 +19,8 @@ const createOrder = {
     paymentObjects: Joi.array()
       .items(
         Joi.object().keys({
-          productId: Joi.number().required(),
-          quantity: Joi.number().required(),
+          productId: Joi.number().integer().required(),
+          quantity: Joi.number().integer().min(1).max(50).required(),
           variation: Joi.string().allow('', null),
         })
       )
@@ -59,8 +59,7 @@ const getTransactions = {
 
 const verifyTransaction = {
   query: Joi.object().keys({
-    reference: Joi.string(),
-    payment_intent_id: Joi.string(),
+    payment_intent_id: Joi.string().trim().required(),
   }),
 };
 
@@ -73,6 +72,7 @@ const getOrderById = {
 const trackOrder = {
   query: Joi.object().keys({
     reference: Joi.string().trim().required(),
+    email: Joi.string().trim().email().required(),
   }),
 };
 

@@ -2,19 +2,21 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const { feedbackValidation } = require('../../validations');
 const { feedbackController } = require('../../controllers');
+const auth = require('../../middlewares/auth');
+const { feedbackLimiter } = require('../../middlewares/rateLimiter');
 
 const router = express.Router();
 
 router
   .route('/')
-  .post(validate(feedbackValidation.createFeedback), feedbackController.createFeedback)
-  .get(validate(feedbackValidation.getFeedbacks), feedbackController.getFeedbacks);
+  .post(feedbackLimiter, validate(feedbackValidation.createFeedback), feedbackController.createFeedback)
+  .get(auth(), validate(feedbackValidation.getFeedbacks), feedbackController.getFeedbacks);
 
 router
   .route('/:feedbackId')
-  .get(validate(feedbackValidation.getFeedback), feedbackController.getFeedback)
-  .patch(validate(feedbackValidation.updateFeedback), feedbackController.updateFeedback)
-  .delete(validate(feedbackValidation.deleteFeedback), feedbackController.deleteFeedback);
+  .get(auth(), validate(feedbackValidation.getFeedback), feedbackController.getFeedback)
+  .patch(auth(), validate(feedbackValidation.updateFeedback), feedbackController.updateFeedback)
+  .delete(auth(), validate(feedbackValidation.deleteFeedback), feedbackController.deleteFeedback);
 
 module.exports = router;
 

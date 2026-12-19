@@ -37,6 +37,14 @@ const verifyStripeOrderTransaction = catchAsync(async (req, res) => {
     data: data,
   });
 });
+
+const stripeWebhook = catchAsync(async (req, res) => {
+  const { constructWebhookEvent } = require('../services/stripe');
+  const config = require('../config/config');
+  const event = constructWebhookEvent(req, config.stripe.webhookSecret);
+  await billingService.handleStripePaymentEvent(event);
+  res.status(httpStatus.OK).send({ received: true });
+});
 const verifyTransaction = catchAsync(async (req, res) => {
   const data = await billingService.verifyTransaction(req.query.reference, req.user);
   res.status(httpStatus.OK).send({
@@ -78,7 +86,7 @@ const fetchOrderById = catchAsync(async (req, res) => {
 });
 
 const trackOrder = catchAsync(async (req, res) => {
-  const order = await billingService.trackOrderByReference(req.query.reference);
+  const order = await billingService.trackOrderByReference(req.query.reference, req.query.email);
   res.status(httpStatus.OK).send({
     success: true,
     message: 'Order found successfully',
@@ -127,5 +135,6 @@ module.exports = {
   initializeWalletTransaction,
   fetchTransactionById,
   initializeOrderTransaction,
-  verifyStripeOrderTransaction
+  verifyStripeOrderTransaction,
+  stripeWebhook,
 };

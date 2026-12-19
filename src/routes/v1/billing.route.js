@@ -3,20 +3,21 @@ const validate = require('../../middlewares/validate');
 const { billingValidation } = require('../../validations');
 const { billingController } = require('../../controllers');
 const auth = require('../../middlewares/auth');
+const { checkoutLimiter, trackOrderLimiter, verifyLimiter } = require('../../middlewares/rateLimiter');
 
 const router = express.Router();
 
 router
   .route('/create-order')
-  .post(validate(billingValidation.createOrder), billingController.initializeOrderTransaction);
+  .post(checkoutLimiter, validate(billingValidation.createOrder), billingController.initializeOrderTransaction);
 
 router
   .route('/verify-order-transaction')
-  .get(validate(billingValidation.verifyTransaction), billingController.verifyStripeOrderTransaction);
+  .get(verifyLimiter, validate(billingValidation.verifyTransaction), billingController.verifyStripeOrderTransaction);
 
 router
   .route('/track-order')
-  .get(validate(billingValidation.trackOrder), billingController.trackOrder);
+  .get(trackOrderLimiter, validate(billingValidation.trackOrder), billingController.trackOrder);
 
 router
   .route('/orders')

@@ -4,12 +4,33 @@ const ApiError = require('../utils/ApiError');
 const { buildWhereCondition } = require('../utils/FilterSort');
 const { sequelize } = require('../config/database');
 const { Product } = require('../models/product.model');
+const { isAdminUser } = require('../middlewares/auth');
 const { ProductImages } = require('../models/productImage.model');
 const { Order } = require('../models/order.model');
 const { OrderProducts } = require('../models/order_products.model');
 
 const LOW_STOCK_THRESHOLD = 10;
 const DEFAULT_QUANTITY = 100;
+
+const parseWeightFromName = (name) => {
+  const text = String(name || '').trim().toLowerCase();
+  const kilograms = text.match(/^(\d+(?:\.\d+)?)\s*kg$/);
+  if (kilograms) return Number(kilograms[1]);
+  const grams = text.match(/^(\d+(?:\.\d+)?)\s*g$/);
+  if (grams) return Number(grams[1]) / 1000;
+  const bare = text.match(/^(\d+(?:\.\d+)?)$/);
+  if (bare) {
+    const value = Number(bare[1]);
+    if (value > 0 && value <= 30) return value;
+  }
+  return null;
+};
+
+const variationWeightKg = (variation) => {
+  const stored = Number(variation && variation.weight);
+  if (Number.isFinite(stored) && stored > 0) return stored;
+  return parseWeightFromName(variation && variation.variety_name);
+};
 
 const variationQuantity = (variation) => {
   if (!variation || variation.quantity === undefined || variation.quantity === null || variation.quantity === '') {
@@ -18,20 +39,43 @@ const variationQuantity = (variation) => {
   return Number(variation.quantity);
 };
 
+const availableQuantity = (product, variationName) => {
+  const variations = Array.isArray(product && product.product_variation_prices) ? product.product_variation_prices : [];
+  const requested = String(variationName || '').trim().toLowerCase();
+  if (requested) {
+    const matched = variations.find(
+      (variation) => String(variation.variety_name || '').trim().toLowerCase() === requested
+    );
+    if (matched) return variationQuantity(matched);
+  }
+  if (!product || product.quantity === undefined || product.quantity === null || product.quantity === '') {
+    return DEFAULT_QUANTITY;
+  }
+  return Number(product.quantity);
+};
+
 const withVariationQuantities = (variations) => {
   if (!Array.isArray(variations)) return variations;
-  return variations.map((variation) => ({
-    ...variation,
-    quantity: variationQuantity(variation),
-  }));
+  return variations.map((variation) => {
+    const weight = variationWeightKg(variation);
+    return {
+      ...variation,
+      quantity: variationQuantity(variation),
+      ...(weight ? { weight } : {}),
+    };
+  });
 };
 
 const normalizeVariations = (variations) => {
   if (!Array.isArray(variations)) return variations;
-  return variations.map((variation) => ({
-    ...variation,
-    quantity: variationQuantity(variation),
-  }));
+  return variations.map((variation) => {
+    const weight = variationWeightKg(variation);
+    return {
+      ...variation,
+      quantity: variationQuantity(variation),
+      ...(weight ? { weight } : {}),
+    };
+  });
 };
 
 const toPublicProduct = (product) => {
@@ -42,6 +86,8 @@ const toPublicProduct = (product) => {
     data.product_variation_prices = data.product_variation_prices.map((variation) => {
       const copy = { ...variation };
       delete copy.quantity;
+      const weight = variationWeightKg(variation);
+      if (weight) copy.weight = weight;
       return copy;
     });
   }
@@ -89,7 +135,7 @@ const fetchAllProducts = async (filter, options, user = null) => {
     let whereCondition = { hasBeenDeleted: false };
 
     // Public shop: hide anything marked out of stock. Admin still sees all.
-    if (!user) {
+    if (!isAdminUser(user)) {
       whereCondition = {
         ...whereCondition,
         isOutOfStock: false,
@@ -294,14 +340,14 @@ const adjustInventoryForOrder = async (orderId) => {
           if (index !== variationIndex) return variation;
           return {
             ...variation,
-            quantity: variationQuantity(variation) - entry.quantity,
+            quantity: Math.max(0, variationQuantity(variation) - entry.quantity),
           };
         });
         product.product_variation_prices = nextVariations;
         product.changed('product_variation_prices', true);
         await product.save({ transaction });
       } else {
-        await sequelize.query('UPDATE products SET quantity = COALESCE(quantity, 0) - :quantity WHERE id = :productId', {
+        await sequelize.query('UPDATE products SET quantity = GREATEST(0, COALESCE(quantity, 0) - :quantity) WHERE id = :productId', {
           replacements: { quantity: entry.quantity, productId: entry.productId },
           transaction,
         });
@@ -323,5 +369,7 @@ module.exports = {
   adjustInventoryForOrder,
   toPublicProduct,
   toAdminProduct,
+  variationWeightKg,
+  availableQuantity,
   LOW_STOCK_THRESHOLD,
 };

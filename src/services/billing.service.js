@@ -8,7 +8,9 @@ const { OrderProducts } = require('../models/order_products.model');
 const { Transaction } = require('../models/transaction.model');
 const { initializePaystackTransaction, verifyPayment } = require('./paystack.service');
 const { initializeStripeTransaction, verifyStripePayment, handleStripeWebhook, refundStripePayment } = require('./stripe');
-const { fetchProductById, adjustInventoryForOrder } = require('./product.service');
+const { adjustInventoryForOrder, variationWeightKg, availableQuantity } = require('./product.service');
+const { sequelize } = require('../config/database');
+const { DeliveryFee } = require('../models/deliveryFee.model');
 const { Wallet } = require('../models/wallet.model');
 const {
   sendConfirmationEmail,
@@ -38,6 +40,100 @@ const findWallet = async (userId) => {
   return wallet;
 }
 
+const FALLBACK_DELIVERY_RATES = [
+  { minWeight: 0, maxWeight: 1.99, fee: 5.5 },
+  { minWeight: 2.01, maxWeight: 19.9, fee: 9.5 },
+];
+
+const feeForWeight = (weightKg, rates) => {
+  const bands = (rates.length > 0 ? rates : FALLBACK_DELIVERY_RATES)
+    .map((rate) => ({
+      minWeight: Number(rate.minWeight),
+      maxWeight: Number(rate.maxWeight),
+      fee: Number(rate.fee),
+    }))
+    .filter((rate) => Number.isFinite(rate.minWeight) && Number.isFinite(rate.maxWeight) && Number.isFinite(rate.fee))
+    .sort((a, b) => a.minWeight - b.minWeight);
+
+  const match = bands.find((band) => weightKg >= band.minWeight && weightKg <= band.maxWeight);
+  if (match) return match.fee;
+  const next = bands.find((band) => weightKg < band.minWeight);
+  if (next) return next.fee;
+  return bands.length ? bands[bands.length - 1].fee : 0;
+};
+
+const resolveOrderLine = (product, item) => {
+  const quantity = Number(item.quantity);
+  const requested = String(item.variation || '').trim();
+  const variations = Array.isArray(product.product_variation_prices) ? product.product_variation_prices : [];
+  const sizes = Array.isArray(product.availableSizes) ? product.availableSizes.map((size) => String(size).trim()) : [];
+
+  if (!requested) {
+    return {
+      product,
+      quantity,
+      variation: null,
+      unitPrice: Number(product.price),
+      weight: Number(product.weight) || 0,
+    };
+  }
+
+  const matchedVariation = variations.find(
+    (variation) => String(variation.variety_name || '').trim().toLowerCase() === requested.toLowerCase()
+  );
+  if (matchedVariation) {
+    const unitPrice = Number(matchedVariation.price);
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `${product.name} has an invalid option price`);
+    }
+    const weight = variationWeightKg(matchedVariation);
+    if (!weight) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `${product.name} ${matchedVariation.variety_name} has no weight for delivery`);
+    }
+    return {
+      product,
+      quantity,
+      variation: matchedVariation.variety_name,
+      unitPrice,
+      weight,
+    };
+  }
+
+  const matchedSize = sizes.find((size) => size.toLowerCase() === requested.toLowerCase());
+  if (matchedSize || variations.length === 0) {
+    return {
+      product,
+      quantity,
+      variation: requested,
+      unitPrice: Number(product.price),
+      weight: Number(product.weight) || 0,
+    };
+  }
+
+  throw new ApiError(httpStatus.BAD_REQUEST, `${product.name} does not have that option`);
+};
+
+const calculateDeliveryFee = async (lines) => {
+  const rates = await DeliveryFee.findAll({ order: [['minWeight', 'ASC']] });
+  const sectionWeights = new Map();
+
+  lines.forEach((line) => {
+    const section = line.product.section || 'edibles';
+    const current = sectionWeights.get(section) || 0;
+    sectionWeights.set(section, current + line.weight * line.quantity);
+  });
+
+  let deliveryFee = 0;
+  sectionWeights.forEach((totalWeight, section) => {
+    if (section === 'buka') return;
+    if (section === 'fashion' || section === 'edibles') {
+      deliveryFee += feeForWeight(totalWeight, rates);
+    }
+  });
+
+  return Number(deliveryFee.toFixed(2));
+};
+
 /**
  * Create a new transaction
  * @param {Object} transactionBody
@@ -45,10 +141,15 @@ const findWallet = async (userId) => {
  * @returns {Promise<PaymentObject>}
  */
 const initializeOrderTransaction = async (transactionBody) => {
-  const { paymentMethod, paymentObjects, deliveryAddress, currentUser, deliveryFee: rawDeliveryFee, ...others } = transactionBody;
+  const { paymentMethod, paymentObjects, deliveryAddress, currentUser } = transactionBody;
+  if (paymentMethod !== 'stripe') {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Orders must be paid online');
+  }
   if (!Array.isArray(paymentObjects) || paymentObjects.length === 0) {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Payment objects must be a non-empty array');
   }
+
+  const lines = [];
   for (const item of paymentObjects) {
     const product = await Product.findByPk(item.productId);
 
@@ -59,17 +160,24 @@ const initializeOrderTransaction = async (transactionBody) => {
     if (product.isOutOfStock) {
       throw new ApiError(httpStatus.BAD_REQUEST, `${product.name} is currently unavailable`);
     }
+
+    const line = resolveOrderLine(product, item);
+    if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0) {
+      throw new ApiError(httpStatus.BAD_REQUEST, `${product.name} has an invalid price`);
+    }
+    const stock = availableQuantity(product, line.variation);
+    if (!Number.isFinite(stock) || stock < line.quantity) {
+      const label = line.variation ? `${product.name} ${line.variation}` : product.name;
+      throw new ApiError(httpStatus.BAD_REQUEST, `${label} does not have enough stock`);
+    }
+    lines.push(line);
   }
 
   const orderReference = crypto.randomBytes(5).toString('hex');
-  const productTotalAmount = await Promise.all(
-    paymentObjects.map(async (productObject) => {
-      const product = await fetchProductById(productObject.productId);
-      return product.price * productObject.quantity;
-    })
-  ).then((amounts) => amounts.reduce((total, amount) => total + amount, 0));
-
-  const deliveryFee = Number.isFinite(Number(rawDeliveryFee)) ? Math.max(0, Number(rawDeliveryFee)) : 0;
+  const productTotalAmount = Number(
+    lines.reduce((total, line) => total + line.unitPrice * line.quantity, 0).toFixed(2)
+  );
+  const deliveryFee = await calculateDeliveryFee(lines);
   const orderTotalAmount = Number((productTotalAmount + deliveryFee).toFixed(2));
 
   if (paymentMethod === 'stripe') {
@@ -98,12 +206,12 @@ const initializeOrderTransaction = async (transactionBody) => {
       order_notes: currentUser.order_notes,
     });
     await Promise.all(
-      paymentObjects.map(async (productObject) => {
+      lines.map(async (line) => {
         await OrderProducts.create({
           orderId: order.id,
-          productId: productObject.productId,
-          quantity: productObject.quantity,
-          variation: productObject.variation || null
+          productId: line.product.id,
+          quantity: line.quantity,
+          variation: line.variation
         })
       })
     )
@@ -282,73 +390,114 @@ const initializeOrderTransaction = async (transactionBody) => {
 
 }
 
-const verifyStripeOrderTransaction = async (paymentIntentId) => {
-  // lets get the order for this intent
+const loadOrderForPayment = async (paymentIntentId) => {
   const order = await Order.findOne({
     where: { payment_intent_id: paymentIntentId },
     include: [
       {
         association: 'order_transaction',
-        include: [
-          {
-            association: 'user_transaction',
-            attributes: ['id', 'firstName', 'lastName', 'email', 'profileImage'],
-          }
-        ]
       },
       {
         association: 'order_product',
         include: [
           {
             association: 'product_order',
-          }
-        ]
-      }
-    ]
+          },
+        ],
+      },
+    ],
   });
 
   if (!order) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Order not found');
   }
+  return order;
+};
+
+const confirmPaidStripeOrder = async (paymentIntentId) => {
+  if (!paymentIntentId) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment reference is required');
+  }
 
   const verifyTransaction = await verifyStripePayment(paymentIntentId);
+  if (verifyTransaction.data.status !== 'succeeded' || verifyTransaction.data.currency !== 'gbp') {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Payment not completed');
+  }
 
-  // lets now send a confirmation email to the buyer
-  if (verifyTransaction.data.status === 'succeeded') {
-    // Update order status to confirmed
-    await order.update({ status: 'confirmed' });
+  let confirmedNow = false;
+  let orderSummary;
 
-    // Update transaction status to success
-    if (order.order_transaction) {
-      await order.order_transaction.update({ status: 'success' });
+  await sequelize.transaction(async (transaction) => {
+    const order = await Order.findOne({
+      where: { payment_intent_id: paymentIntentId },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!order) {
+      throw new ApiError(httpStatus.NOT_FOUND, 'Order not found');
     }
 
-    // Queue email jobs for background processing
+    const paymentRecord = await Transaction.findOne({
+      where: { orderId: order.id },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    orderSummary = {
+      id: order.id,
+      reference: order.reference,
+      amount: order.amount,
+    };
+
+    if (paymentRecord && paymentRecord.status === 'success') {
+      return;
+    }
+
+    if (paymentRecord) {
+      await paymentRecord.update({ status: 'success' }, { transaction });
+    }
+    confirmedNow = true;
+  });
+
+  if (confirmedNow) {
+    const order = await loadOrderForPayment(paymentIntentId);
     emailQueue.add({
       type: 'order_confirmation',
-      data: order
+      data: order,
     });
-
     emailQueue.add({
       type: 'owner_notification',
-      data: order
+      data: order,
     });
-
     await adjustInventoryForOrder(order.id);
   }
 
   return {
-    ...verifyTransaction,
-    order: {
-      id: order.id,
-      reference: order.reference,
-      amount: order.amount,
-      email: order.email,
-      firstName: order.firstName,
-      lastName: order.lastName,
-    },
+    status: true,
+    message: 'Payment verified successfully',
+    order: orderSummary,
   };
-}
+};
+
+const verifyStripeOrderTransaction = async (paymentIntentId) => confirmPaidStripeOrder(paymentIntentId);
+
+const handleStripePaymentEvent = async (event) => {
+  if (!event || event.type !== 'payment_intent.succeeded') {
+    return { received: true };
+  }
+
+  const paymentIntentId = event.data && event.data.object && event.data.object.id;
+  try {
+    await confirmPaidStripeOrder(paymentIntentId);
+  } catch (error) {
+    if (error.statusCode === httpStatus.NOT_FOUND) {
+      logger.warn('Stripe payment succeeded for an unknown order');
+      return { received: true };
+    }
+    throw error;
+  }
+  return { received: true };
+};
 
 /**
  * Create a new transaction
@@ -585,10 +734,11 @@ const resolvePublicOrderStatus = (order) => {
  * @param {string} reference
  * @returns {Promise<Object>}
  */
-const trackOrderByReference = async (reference) => {
+const trackOrderByReference = async (reference, email) => {
   const cleaned = String(reference || '').trim();
-  if (!cleaned) {
-    throw new ApiError(httpStatus.BAD_REQUEST, 'Order reference is required');
+  const cleanedEmail = String(email || '').trim().toLowerCase();
+  if (!cleaned || !cleanedEmail) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Order reference and email are required');
   }
 
   const include = [
@@ -607,17 +757,13 @@ const trackOrderByReference = async (reference) => {
     },
   ];
 
-  let order = await Order.findOne({
+  const order = await Order.findOne({
     where: { reference: cleaned },
     include,
   });
 
-  if (!order && /^\d+$/.test(cleaned)) {
-    order = await Order.findByPk(cleaned, { include });
-  }
-
-  if (!order) {
-    throw new ApiError(httpStatus.NOT_FOUND, 'No order found for that reference');
+  if (!order || String(order.email || '').trim().toLowerCase() !== cleanedEmail) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'No order found for that reference and email');
   }
 
   const status = resolvePublicOrderStatus(order);
@@ -773,5 +919,6 @@ module.exports = {
   transferFromWallet,
   fetchWalletById,
   initializeOrderTransaction,
-  verifyStripeOrderTransaction
+  verifyStripeOrderTransaction,
+  handleStripePaymentEvent,
 };

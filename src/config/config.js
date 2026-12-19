@@ -64,6 +64,7 @@ module.exports = {
   },
   stripe: {
     secret: envVars.STRIPE_SECRET_KEY,
+    webhookSecret: envVars.STRIPE_WEBHOOK_SECRET,
   },
   frontendurl: {
     baseUrl: envVars.FRONTEND_URL,

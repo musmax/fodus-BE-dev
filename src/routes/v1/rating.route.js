@@ -2,13 +2,13 @@ const express = require('express');
 const validate = require('../../middlewares/validate');
 const { ratingValidation } = require('../../validations');
 const { ratingController } = require('../../controllers');
-const auth = require('../../middlewares/auth');
+const { ratingLimiter } = require('../../middlewares/rateLimiter');
 
 const router = express.Router();
 
 router
   .route('/')
-  .post(validate(ratingValidation.createRating), ratingController.createRating)
+  .post(ratingLimiter, validate(ratingValidation.createRating), ratingController.createRating)
   .get(validate(ratingValidation.getRatings), ratingController.getRatings);
 
 router
