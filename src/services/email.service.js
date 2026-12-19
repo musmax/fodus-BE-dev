@@ -135,10 +135,11 @@ const emailShell = ({ title, preheader, bodyHtml }) => `
             <td style="padding:8px 28px 32px 28px;font-family:Arial,Helvetica,sans-serif;">
               <div style="background:${BRAND.cream};border-radius:14px;padding:18px 20px;text-align:center;color:${BRAND.green};">
                 <div style="font-weight:700;font-size:15px;">${BRAND.name}</div>
-                <div style="margin-top:6px;font-size:13px;color:#5b6b63;">Questions? Reply to this email or write to ${BRAND.supportEmail}</div>
-                <div style="margin-top:10px;font-size:13px;">
-                  <a href="${BRAND.site}" style="color:${BRAND.green};font-weight:700;text-decoration:none;">${BRAND.site.replace('https://', '')}</a>
-                </div>
+                <div style="margin-top:4px;font-size:13px;color:#5b6b63;font-style:italic;">${BRAND.tagline}.</div>
+                <div style="margin-top:10px;font-size:13px;color:#5b6b63;">Website: <a href="${BRAND.site}" style="color:${BRAND.green};font-weight:700;text-decoration:none;">www.fodusfoods.com</a></div>
+                <div style="margin-top:4px;font-size:13px;color:#5b6b63;">Email: ${BRAND.supportEmail}</div>
+                <div style="margin-top:4px;font-size:13px;color:#5b6b63;">Instagram: @fodusfoods</div>
+                <div style="margin-top:10px;font-size:13px;color:${BRAND.green};">Good food. Homemade with love. Delivered with care.</div>
               </div>
             </td>
           </tr>
@@ -492,10 +493,10 @@ const buildOrderItemsTable = (orderProducts) => {
 const buildOutForDeliveryHtml = (order) => {
   const {
     orderId,
+    amount,
     reference,
     firstName,
     lastName,
-    email,
     phoneNumber,
     postCode,
     townOrCity,
@@ -505,51 +506,64 @@ const buildOutForDeliveryHtml = (order) => {
     orderProducts,
   } = order;
 
-  const addressHtml = buildAddressHtml({
-    firstName,
-    lastName,
+  const customerName = `${firstName || ''} ${lastName || ''}`.trim() || 'there';
+  const addressHtml = [
+    customerName === 'there' ? '' : customerName,
     deliveryAddress,
-    townOrCity,
-    state,
+    [townOrCity, state].filter(Boolean).join(', '),
     postCode,
     phoneNumber,
-    email,
-  });
+  ]
+    .filter(Boolean)
+    .map(escapeHtml)
+    .join('<br>');
 
   const bodyHtml = `
-    <div style="text-align:center;margin-bottom:8px;">
-      <div style="display:inline-block;background:${BRAND.cream};color:${BRAND.gold};border-radius:999px;padding:6px 14px;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;font-weight:700;">On the way</div>
-    </div>
-    <h1 style="margin:10px 0 8px 0;font-size:28px;line-height:1.25;color:${BRAND.green};text-align:center;">Your order is on the way</h1>
-    <p style="margin:0 0 18px 0;font-size:15px;line-height:1.7;color:#516159;text-align:center;">
-      Hi ${escapeHtml(firstName || 'there')}, your ${BRAND.name} order has left our kitchen and is heading to you.
+    <h1 style="margin:0 0 12px 0;font-size:26px;line-height:1.25;color:${BRAND.green};text-align:center;">Your order is on its way!</h1>
+    <p style="margin:0 0 12px 0;font-size:15px;line-height:1.7;color:#516159;">
+      Hello ${escapeHtml(customerName)},
+    </p>
+    <p style="margin:0 0 12px 0;font-size:15px;line-height:1.7;color:#516159;">
+      Good news! Your Fodus Foods order has been carefully packed and dispatched from our kitchen. It’s now on its way to you!
+    </p>
+    <p style="margin:0 0 18px 0;font-size:15px;line-height:1.7;color:#516159;">
+      Thank you for choosing Fodus Foods. We truly appreciate your order and are delighted to bring a taste of homemade goodness straight to your doorstep.
     </p>
 
-    <div style="background:linear-gradient(180deg,#f4faf6 0%,${BRAND.cream} 100%);border:1px solid #dce8e1;border-radius:16px;padding:20px 18px;text-align:center;margin:0 0 20px 0;">
-      <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#7a6a45;">Order reference</div>
-      <div style="margin-top:6px;font-size:22px;font-weight:700;color:${BRAND.green};">${escapeHtml(reference || `#${orderId}`)}</div>
-      <div style="margin-top:4px;font-size:13px;color:#6b7a72;">Order #${escapeHtml(orderId)} · ${escapeHtml(formatOrderDate(createdAt))}</div>
+    <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;margin:8px 0 12px 0;">Your order details</div>
+    <div style="background:${BRAND.cream};border-radius:14px;padding:16px 18px;margin:0 0 18px 0;">
+      <div style="font-size:14px;line-height:1.8;color:#516159;"><strong>Order reference:</strong> ${escapeHtml(reference || `#${orderId}`)}</div>
+      <div style="font-size:14px;line-height:1.8;color:#516159;"><strong>Order number:</strong> ${escapeHtml(orderId)}</div>
+      <div style="font-size:14px;line-height:1.8;color:#516159;"><strong>Order date:</strong> ${escapeHtml(formatOrderDate(createdAt))}</div>
     </div>
 
-    <div style="background:#eaf6ef;border:1px solid #cfe8d8;border-radius:12px;padding:14px 16px;margin:0 0 20px 0;color:${BRAND.green};">
-      Please keep your phone close. Our rider may call when they arrive.
-    </div>
-
+    <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;margin:0 0 8px 0;">Order summary</div>
     ${buildOrderItemsTable(orderProducts)}
+    <div style="margin-top:12px;font-size:16px;font-weight:700;color:${BRAND.green};text-align:right;">Total: £${Number(amount || 0).toFixed(2)}</div>
 
     <div style="margin-top:22px;">
-      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Delivery address</div>
-      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">${addressHtml}</p>
+      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Your delivery</div>
+      <div style="margin-top:10px;font-size:14px;color:#516159;font-weight:700;">Delivery address:</div>
+      <p style="margin:8px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">${addressHtml}</p>
+      <p style="margin:14px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
+        Kindly check your inbox and spam for delivery updates.
+      </p>
     </div>
 
-    <p style="margin:24px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
-      Thank you for choosing ${BRAND.name}. We hope this delivery brings a little homemade comfort to your table.
-    </p>
+    <div style="margin-top:26px;">
+      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Thank you for choosing Fodus Foods</div>
+      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
+        Every order means so much to us. Thank you for supporting our business and allowing us to bring a little homemade comfort to your table.
+      </p>
+      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
+        We hope you enjoy every bite!
+      </p>
+    </div>
   `;
 
   return emailShell({
-    title: `Your order is on the way · #${orderId}`,
-    preheader: `Your Fodus Foods order #${orderId} is out for delivery`,
+    title: `Your order is on its way! · #${orderId}`,
+    preheader: `Your Fodus Foods order #${orderId} is on its way`,
     bodyHtml,
   });
 };
@@ -620,7 +634,7 @@ const sendOrderOutForDeliveryEmail = async (orderData) => {
     const order = normalizeOrder(orderData);
     await sendCustomerStatusEmail({
       orderData,
-      subject: `Your order is on the way · #${order.orderId} · ${BRAND.name}`,
+      subject: `Your order is on its way! · #${order.orderId} · ${BRAND.name}`,
       html: buildOutForDeliveryHtml(order),
       logLabel: 'Out for delivery email',
     });
