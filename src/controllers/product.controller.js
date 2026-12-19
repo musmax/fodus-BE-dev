@@ -4,6 +4,9 @@ const catchAsync = require('../utils/catchAsync');
 const { productService } = require('../services');
 const pick = require('../utils/pick');
 
+const presentProduct = (product, user) =>
+  user ? productService.toAdminProduct(product) : productService.toPublicProduct(product);
+
 const createProduct = catchAsync(async (req, res) => {
   const product = await productService.createProduct(req.body, req.user.id);
   res.status(httpStatus.CREATED).send({
@@ -21,7 +24,22 @@ const getProducts = catchAsync(async (req, res) => {
   res.status(httpStatus.CREATED).send({
     success: true,
     message: 'Products fetched successfully',
-    data: products,
+    data: {
+      ...products,
+      products: products.products.map((product) => presentProduct(product, req.user)),
+    },
+  });
+});
+
+const getLowStockProducts = catchAsync(async (req, res) => {
+  const products = await productService.fetchLowStockProducts();
+  res.status(httpStatus.OK).send({
+    success: true,
+    message: 'Low stock products fetched successfully',
+    data: {
+      threshold: productService.LOW_STOCK_THRESHOLD,
+      products,
+    },
   });
 });
 
@@ -34,7 +52,7 @@ const getProductById = catchAsync(async (req, res) => {
   res.status(httpStatus.OK).send({
     success: true,
     message: 'Product fetched successfully',
-    data: product,
+    data: presentProduct(product, req.user),
   });
 });
 
@@ -54,11 +72,11 @@ const deleteProductById = catchAsync(async (req, res) => {
   });
 });
 
-
 module.exports = {
   createProduct,
   getProducts,
+  getLowStockProducts,
   getProductById,
   deleteProductById,
-  updateProductById
+  updateProductById,
 };

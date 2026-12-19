@@ -13,7 +13,7 @@ const createProduct = {
     section: Joi.string().valid('fashion', 'edibles', 'buka').required(),
     availableQuantity: Joi.number(),
     discount: Joi.number(),
-    quantity: Joi.number(),
+    quantity: Joi.number().integer(),
     price: Joi.number().required(),
     isOutOfStock: Joi.boolean().required(),
     // categoriesId: Joi.array().items(Joi.number()),
@@ -21,6 +21,9 @@ const createProduct = {
       Joi.object().keys({
         variety_name: Joi.string().required(),
         price: Joi.number().required(),
+        description: Joi.string().allow('', null),
+        images: Joi.array().items(Joi.string().min(1)),
+        quantity: Joi.number().integer(),
       })
     ),
   }),
@@ -64,7 +67,7 @@ const updateProductById = {
     price: Joi.number(),
     discount: Joi.number(),
     category: Joi.string(),
-    quantity: Joi.number(),
+    quantity: Joi.number().integer(),
     isOutOfStock: Joi.boolean(),
     section: Joi.string().valid('fashion', 'edibles'),
     productImage: Joi.string(),
@@ -73,6 +76,9 @@ const updateProductById = {
       Joi.object().keys({
         variety_name: Joi.string().required(),
         price: Joi.number().required(),
+        description: Joi.string().allow('', null),
+        images: Joi.array().items(Joi.string().min(1)),
+        quantity: Joi.number().integer(),
       })
     ),
   }),

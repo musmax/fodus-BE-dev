@@ -48,6 +48,7 @@ const Product = sequelize.define('product', {
   },
   quantity: {
     type: DataTypes.INTEGER,
+    defaultValue: 100,
   },
   weight: {
     type: DataTypes.FLOAT,

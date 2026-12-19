@@ -13,6 +13,17 @@ const { Campaign } = require('./models/campaign.model');
 const { CampaignUnsubscribe } = require('./models/campaignUnsubscribe.model');
 const { resumeSendingCampaigns } = require('./services/campaign.service');
 
+const ensureOrderProductVariationColumn = async () => {
+  const queryInterface = sequelize.getQueryInterface();
+  const table = await queryInterface.describeTable('orderProducts');
+  if (!table.variation) {
+    await queryInterface.addColumn('orderProducts', 'variation', {
+      type: require('sequelize').DataTypes.STRING,
+      allowNull: true,
+    });
+  }
+};
+
 let server;
 
 try {
@@ -42,6 +53,7 @@ try {
       // force: true,
       // logging: false,
     })
+    .then(() => ensureOrderProductVariationColumn())
     .then(() => {
       // Load dummy data
       if (config.env !== 'test') {

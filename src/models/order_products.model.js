@@ -6,6 +6,10 @@ const OrderProducts = sequelize.define('orderProducts', {
   quantity: {
     type: DataTypes.INTEGER,
   },
+  variation: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
 });
 
 sequelizePaginate.paginate(OrderProducts);

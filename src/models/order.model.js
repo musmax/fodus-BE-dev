@@ -53,6 +53,10 @@ const Order = sequelize.define('order', {
   payment_intent_id: {
     type: DataTypes.STRING,
   },
+  inventoryAdjusted: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+  },
 });
 
 sequelizePaginate.paginate(Order);

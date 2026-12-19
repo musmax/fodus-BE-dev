@@ -2,8 +2,57 @@ const { Op } = require('sequelize');
 const httpStatus = require('http-status');
 const ApiError = require('../utils/ApiError');
 const { buildWhereCondition } = require('../utils/FilterSort');
+const { sequelize } = require('../config/database');
 const { Product } = require('../models/product.model');
 const { ProductImages } = require('../models/productImage.model');
+const { Order } = require('../models/order.model');
+const { OrderProducts } = require('../models/order_products.model');
+
+const LOW_STOCK_THRESHOLD = 10;
+const DEFAULT_QUANTITY = 100;
+
+const variationQuantity = (variation) => {
+  if (!variation || variation.quantity === undefined || variation.quantity === null || variation.quantity === '') {
+    return DEFAULT_QUANTITY;
+  }
+  return Number(variation.quantity);
+};
+
+const withVariationQuantities = (variations) => {
+  if (!Array.isArray(variations)) return variations;
+  return variations.map((variation) => ({
+    ...variation,
+    quantity: variationQuantity(variation),
+  }));
+};
+
+const normalizeVariations = (variations) => {
+  if (!Array.isArray(variations)) return variations;
+  return variations.map((variation) => ({
+    ...variation,
+    quantity: variationQuantity(variation),
+  }));
+};
+
+const toPublicProduct = (product) => {
+  const data = product && typeof product.toJSON === 'function' ? product.toJSON() : { ...product };
+  delete data.quantity;
+  delete data.availableQuantity;
+  if (Array.isArray(data.product_variation_prices)) {
+    data.product_variation_prices = data.product_variation_prices.map((variation) => {
+      const copy = { ...variation };
+      delete copy.quantity;
+      return copy;
+    });
+  }
+  return data;
+};
+
+const toAdminProduct = (product) => {
+  const data = product && typeof product.toJSON === 'function' ? product.toJSON() : { ...product };
+  data.product_variation_prices = withVariationQuantities(data.product_variation_prices);
+  return data;
+};
 
 const productImageInclude = {
   association: 'product_images',
@@ -117,6 +166,8 @@ const createProduct = async (productBody, currentUser) => {
 
   const product = await Product.create({
     ...rest,
+    quantity: rest.quantity === undefined || rest.quantity === null ? DEFAULT_QUANTITY : rest.quantity,
+    product_variation_prices: normalizeVariations(rest.product_variation_prices),
     productImage: urls[0],
     userId: currentUser,
   });
@@ -134,6 +185,10 @@ const createProduct = async (productBody, currentUser) => {
 const updateProductById = async (id, updateBody) => {
   const product = await fetchProductById(id);
   const { productImages, ...productFields } = updateBody;
+
+  if (productFields.product_variation_prices !== undefined) {
+    productFields.product_variation_prices = normalizeVariations(productFields.product_variation_prices);
+  }
 
   Object.assign(product, productFields);
 
@@ -165,10 +220,108 @@ const deleteProductById = async (id) => {
   return product;
 };
 
+const fetchLowStockProducts = async () => {
+  const products = await Product.findAll({
+    where: { hasBeenDeleted: false },
+    include: [productImageInclude],
+    order: [['name', 'ASC']],
+  });
+
+  return products
+    .map((product) => {
+      const data = toAdminProduct(product);
+      const lowItems = [];
+      if (Number(data.quantity) <= LOW_STOCK_THRESHOLD) {
+        lowItems.push({ label: 'Main product', quantity: Number(data.quantity) });
+      }
+      (data.product_variation_prices || []).forEach((variation) => {
+        if (Number(variation.quantity) <= LOW_STOCK_THRESHOLD) {
+          lowItems.push({ label: variation.variety_name, quantity: Number(variation.quantity) });
+        }
+      });
+      return { ...data, lowStockItems: lowItems };
+    })
+    .filter((product) => product.lowStockItems.length > 0)
+    .sort((a, b) => {
+      const aMin = Math.min(...a.lowStockItems.map((item) => item.quantity));
+      const bMin = Math.min(...b.lowStockItems.map((item) => item.quantity));
+      return aMin - bMin;
+    });
+};
+
+const adjustInventoryForOrder = async (orderId) => {
+  if (!orderId) return;
+
+  await sequelize.transaction(async (transaction) => {
+    const order = await Order.findByPk(orderId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!order || order.inventoryAdjusted) return;
+
+    const items = await OrderProducts.findAll({
+      where: { orderId },
+      transaction,
+    });
+
+    const totals = new Map();
+    items.forEach((item) => {
+      const productId = Number(item.productId);
+      const quantity = Number(item.quantity || 0);
+      const variation = item.variation ? String(item.variation).trim() : '';
+      if (!productId || !quantity) return;
+      const key = `${productId}::${variation}`;
+      const current = totals.get(key) || { productId, variation, quantity: 0 };
+      current.quantity += quantity;
+      totals.set(key, current);
+    });
+
+    for (const entry of totals.values()) {
+      const product = await Product.findByPk(entry.productId, {
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!product) continue;
+
+      const variations = Array.isArray(product.product_variation_prices) ? product.product_variation_prices : [];
+      const variationIndex = entry.variation
+        ? variations.findIndex((variation) => variation.variety_name === entry.variation)
+        : -1;
+
+      if (variationIndex >= 0) {
+        const nextVariations = variations.map((variation, index) => {
+          if (index !== variationIndex) return variation;
+          return {
+            ...variation,
+            quantity: variationQuantity(variation) - entry.quantity,
+          };
+        });
+        product.product_variation_prices = nextVariations;
+        product.changed('product_variation_prices', true);
+        await product.save({ transaction });
+      } else {
+        await sequelize.query('UPDATE products SET quantity = COALESCE(quantity, 0) - :quantity WHERE id = :productId', {
+          replacements: { quantity: entry.quantity, productId: entry.productId },
+          transaction,
+        });
+      }
+    }
+
+    order.inventoryAdjusted = true;
+    await order.save({ transaction });
+  });
+};
+
 module.exports = {
   fetchAllProducts,
   fetchProductById,
   createProduct,
   updateProductById,
   deleteProductById,
+  fetchLowStockProducts,
+  adjustInventoryForOrder,
+  toPublicProduct,
+  toAdminProduct,
+  LOW_STOCK_THRESHOLD,
 };

@@ -21,6 +21,7 @@ const createOrder = {
         Joi.object().keys({
           productId: Joi.number().required(),
           quantity: Joi.number().required(),
+          variation: Joi.string().allow('', null),
         })
       )
       .min(1)

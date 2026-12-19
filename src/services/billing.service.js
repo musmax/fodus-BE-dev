@@ -8,7 +8,7 @@ const { OrderProducts } = require('../models/order_products.model');
 const { Transaction } = require('../models/transaction.model');
 const { initializePaystackTransaction, verifyPayment } = require('./paystack.service');
 const { initializeStripeTransaction, verifyStripePayment, handleStripeWebhook, refundStripePayment } = require('./stripe');
-const { fetchProductById } = require('./product.service');
+const { fetchProductById, adjustInventoryForOrder } = require('./product.service');
 const { Wallet } = require('../models/wallet.model');
 const {
   sendConfirmationEmail,
@@ -102,7 +102,8 @@ const initializeOrderTransaction = async (transactionBody) => {
         await OrderProducts.create({
           orderId: order.id,
           productId: productObject.productId,
-          quantity: productObject.quantity
+          quantity: productObject.quantity,
+          variation: productObject.variation || null
         })
       })
     )
@@ -135,7 +136,8 @@ const initializeOrderTransaction = async (transactionBody) => {
         await OrderProducts.create({
           orderId: order.id,
           productId: productObject.productId,
-          quantity: productObject.quantity
+          quantity: productObject.quantity,
+          variation: productObject.variation || null
         })
       })
     )
@@ -191,10 +193,12 @@ const initializeOrderTransaction = async (transactionBody) => {
         await OrderProducts.create({
           orderId: order.id,
           productId: productObject.productId,
-          quantity: productObject.quantity
+          quantity: productObject.quantity,
+          variation: productObject.variation || null
         })
       })
     )
+    await adjustInventoryForOrder(order.id);
     return {
       message: 'wallet payment successful'
     }
@@ -220,7 +224,8 @@ const initializeOrderTransaction = async (transactionBody) => {
         await OrderProducts.create({
           orderId: order.id,
           productId: productObject.productId,
-          quantity: productObject.quantity
+          quantity: productObject.quantity,
+          variation: productObject.variation || null
         })
       })
     )
@@ -267,6 +272,8 @@ const initializeOrderTransaction = async (transactionBody) => {
       type: 'owner_notification',
       data: completeOrder
     });
+
+    await adjustInventoryForOrder(order.id);
 
     return {
       message: 'kindly make a direct payment to fodus bank account',
@@ -327,6 +334,7 @@ const verifyStripeOrderTransaction = async (paymentIntentId) => {
       data: order
     });
 
+    await adjustInventoryForOrder(order.id);
   }
 
   return {
@@ -430,6 +438,7 @@ const verifyTransaction = async (reference, currentUser) => {
     // lets attach the reference to the order
     const order = await fetchOrderById(transaction.orderId);
     await order.update({ reference });
+    await adjustInventoryForOrder(order.id);
     return {
       message: 'Payment verify successful',
     }

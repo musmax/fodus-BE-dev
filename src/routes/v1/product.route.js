@@ -11,9 +11,11 @@ router
   .post(auth(), validate(productValidation.createProduct), productController.createProduct)
   .get(auth('optional'), validate(productValidation.getProducts), productController.getProducts);
 
+router.get('/low-stock', auth(), productController.getLowStockProducts);
+
 router
   .route('/:id')
-  .get(validate(productValidation.getProductById), productController.getProductById)
+  .get(auth('optional'), validate(productValidation.getProductById), productController.getProductById)
   .patch(auth(), validate(productValidation.updateProductById), productController.updateProductById)
   .delete(auth(), validate(productValidation.getProductById), productController.deleteProductById);
 
