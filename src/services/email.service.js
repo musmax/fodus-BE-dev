@@ -4,6 +4,15 @@ const config = require('../config/config');
 const logger = require('../config/logger');
 const { User } = require('../models/user.model');
 const { convertTemplateToMessage, getMessageTemplateByTitle } = require('./message_template.service');
+const {
+  PICKUP_AREA,
+  PICKUP_FEE_NOTE,
+  isPickupOrder,
+  getLineUnitPrice,
+  getLineName,
+  getLinesSubtotal,
+  getOrderDeliveryFee,
+} = require('../utils/orderDetails');
 
 const BRAND = {
   name: 'Fodus Foods',
@@ -38,6 +47,8 @@ const normalizeOrder = (orderData) => {
   return {
     orderId: raw.id,
     amount: Number(raw.amount || 0),
+    fulfilmentMethod: isPickupOrder(raw) ? 'pickup' : 'delivery',
+    deliveryFee: raw.deliveryFee,
     deliveryAddress: raw.deliveryAddress || '',
     reference: raw.reference || '',
     firstName: raw.firstName || '',
@@ -64,14 +75,13 @@ const buildProductsRows = (orderProducts) => {
   if (!orderProducts?.length) return '';
   return orderProducts
     .map((item) => {
-      const product = item.product_order || item.product || {};
       const qty = Number(item.quantity || 0);
-      const price = Number(product.price || 0);
+      const price = getLineUnitPrice(item);
       const lineTotal = price * qty;
       return `
         <tr>
           <td style="padding:14px 0;border-bottom:1px solid #ebe6da;color:${BRAND.green};font-weight:600;">
-            ${escapeHtml(product.name || 'Product')}
+            ${escapeHtml(getLineName(item))}
           </td>
           <td style="padding:14px 0;border-bottom:1px solid #ebe6da;text-align:center;color:#555;">${qty}</td>
           <td style="padding:14px 0;border-bottom:1px solid #ebe6da;text-align:right;color:#555;">£${price.toFixed(2)}</td>
@@ -83,10 +93,18 @@ const buildProductsRows = (orderProducts) => {
 
 const calcSubtotal = (orderProducts, fallbackAmount) => {
   if (!orderProducts?.length) return Number(fallbackAmount || 0);
-  return orderProducts.reduce((total, item) => {
-    const product = item.product_order || item.product || {};
-    return total + Number(product.price || 0) * Number(item.quantity || 0);
-  }, 0);
+  return getLinesSubtotal(orderProducts);
+};
+
+const buildFulfilmentHtml = (order, addressHtml) => {
+  const pickup = isPickupOrder(order);
+  return `
+    <div style="margin-top:22px;">
+      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">${pickup ? 'Self-pickup' : 'Delivery address'}</div>
+      ${pickup ? `<p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;"><strong>Pickup area:</strong> ${PICKUP_AREA}</p>` : ''}
+      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">${addressHtml}</p>
+      ${pickup ? `<p style="margin:14px 0 0 0;padding:12px 14px;background:#fff8e8;border:1px solid #f0e0b8;border-radius:12px;font-size:13px;line-height:1.6;color:#7a5b12;">${PICKUP_FEE_NOTE}</p>` : ''}
+    </div>`;
 };
 
 const buildAddressHtml = ({ firstName, lastName, deliveryAddress, townOrCity, state, postCode, phoneNumber, email }) =>
@@ -95,7 +113,7 @@ const buildAddressHtml = ({ firstName, lastName, deliveryAddress, townOrCity, st
     deliveryAddress,
     [townOrCity, state].filter(Boolean).join(', '),
     postCode,
-    'United Kingdom',
+    deliveryAddress ? 'United Kingdom' : '',
     phoneNumber,
     email,
   ]
@@ -228,7 +246,8 @@ const buildCustomerOrderHtml = (order) => {
 
   const orderDate = formatOrderDate(createdAt);
   const subtotal = calcSubtotal(orderProducts, amount);
-  const deliveryFee = Math.max(0, Number(amount) - Number(subtotal));
+  const pickup = isPickupOrder(order);
+  const deliveryFee = getOrderDeliveryFee(order, orderProducts);
   const paymentMethod = transaction?.paymentMethod || 'Online payment';
   const isStripe = String(paymentMethod).toLowerCase() === 'stripe';
   const productsHtml = buildProductsRows(orderProducts);
@@ -245,7 +264,7 @@ const buildCustomerOrderHtml = (order) => {
 
   const statusBanner = isStripe
     ? `<div style="background:#eaf6ef;border:1px solid #cfe8d8;border-radius:12px;padding:14px 16px;margin:18px 0;color:${BRAND.green};">
-         Payment received. We are preparing your order for delivery.
+         Payment received. We are preparing your order for ${pickup ? 'pickup' : 'delivery'}.
        </div>`
     : `<div style="background:#fff8e8;border:1px solid #f0e0b8;border-radius:12px;padding:14px 16px;margin:18px 0;color:#7a5b12;">
          Your order is on hold until payment is confirmed.
@@ -285,7 +304,7 @@ const buildCustomerOrderHtml = (order) => {
         <td style="padding:16px 18px;font-size:14px;text-align:right;color:${BRAND.green};">£${subtotal.toFixed(2)}</td>
       </tr>
       <tr>
-        <td style="padding:0 18px 16px 18px;font-size:14px;color:#516159;">Delivery</td>
+        <td style="padding:0 18px 16px 18px;font-size:14px;color:#516159;">${pickup ? 'Self-pickup' : 'Delivery'}</td>
         <td style="padding:0 18px 16px 18px;font-size:14px;text-align:right;color:${BRAND.green};">£${deliveryFee.toFixed(2)}</td>
       </tr>
       <tr>
@@ -298,13 +317,10 @@ const buildCustomerOrderHtml = (order) => {
       </tr>
     </table>
 
-    <div style="margin-top:22px;">
-      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Delivery address</div>
-      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">${billingAddress}</p>
-    </div>
+    ${buildFulfilmentHtml(order, billingAddress)}
 
     <p style="margin:24px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
-      We look forward to bringing your Fodus Foods order to you soon.
+      ${pickup ? 'We will email you when your order is ready for pickup.' : 'We look forward to bringing your Fodus Foods order to you soon.'}
     </p>
   `;
 
@@ -335,7 +351,8 @@ const buildOwnerOrderHtml = (order) => {
 
   const orderDate = formatOrderDate(createdAt);
   const subtotal = calcSubtotal(orderProducts, amount);
-  const deliveryFee = Math.max(0, Number(amount) - Number(subtotal));
+  const pickup = isPickupOrder(order);
+  const deliveryFee = getOrderDeliveryFee(order, orderProducts);
   const paymentMethod = transaction?.paymentMethod || 'Not specified';
   const productsHtml = buildProductsRows(orderProducts);
   const customerAddress = buildAddressHtml({
@@ -360,7 +377,7 @@ const buildOwnerOrderHtml = (order) => {
     </div>
 
     <div style="background:#fff8e8;border:1px solid #f0e0b8;border-radius:12px;padding:14px 16px;margin:0 0 18px 0;color:#7a5b12;">
-      Action needed: prepare this order and arrange delivery.
+      ${pickup ? 'Self-pickup order: prepare this order and arrange collection with the customer.' : 'Action needed: prepare this order and arrange delivery.'}
     </div>
 
     <div style="margin-bottom:18px;">
@@ -394,7 +411,7 @@ const buildOwnerOrderHtml = (order) => {
         <td style="padding:16px 18px;font-size:14px;text-align:right;color:${BRAND.green};">£${subtotal.toFixed(2)}</td>
       </tr>
       <tr>
-        <td style="padding:0 18px 16px 18px;font-size:14px;color:#516159;">Delivery</td>
+        <td style="padding:0 18px 16px 18px;font-size:14px;color:#516159;">${pickup ? 'Self-pickup' : 'Delivery'}</td>
         <td style="padding:0 18px 16px 18px;font-size:14px;text-align:right;color:${BRAND.green};">£${deliveryFee.toFixed(2)}</td>
       </tr>
       <tr>
@@ -407,10 +424,7 @@ const buildOwnerOrderHtml = (order) => {
       </tr>
     </table>
 
-    <div style="margin-top:22px;">
-      <div style="font-size:13px;letter-spacing:0.06em;text-transform:uppercase;color:#7a6a45;font-weight:700;">Delivery address</div>
-      <p style="margin:10px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">${customerAddress}</p>
-    </div>
+    ${buildFulfilmentHtml(order, customerAddress)}
   `;
 
   return emailShell({
@@ -568,19 +582,57 @@ const buildOutForDeliveryHtml = (order) => {
   });
 };
 
+const buildReadyForPickupHtml = (order) => {
+  const { orderId, amount, reference, firstName, lastName, phoneNumber, createdAt, orderProducts } = order;
+  const customerName = `${firstName || ''} ${lastName || ''}`.trim();
+  const contactHtml = [customerName, phoneNumber].filter(Boolean).map(escapeHtml).join('<br>');
+
+  const bodyHtml = `
+    <h1 style="margin:0 0 12px 0;font-size:26px;line-height:1.25;color:${BRAND.green};text-align:center;">Your order is ready for pickup!</h1>
+    <p style="margin:0 0 12px 0;font-size:15px;line-height:1.7;color:#516159;">
+      Hello ${escapeHtml(customerName || 'there')},
+    </p>
+    <p style="margin:0 0 18px 0;font-size:15px;line-height:1.7;color:#516159;">
+      Good news! Your Fodus Foods order has been carefully packed and is ready. Please reply to this email to arrange when and how you will receive it.
+    </p>
+
+    <div style="background:${BRAND.cream};border-radius:14px;padding:16px 18px;margin:0 0 18px 0;">
+      <div style="font-size:14px;line-height:1.8;color:#516159;"><strong>Order reference:</strong> ${escapeHtml(reference || `#${orderId}`)}</div>
+      <div style="font-size:14px;line-height:1.8;color:#516159;"><strong>Order number:</strong> ${escapeHtml(orderId)}</div>
+      <div style="font-size:14px;line-height:1.8;color:#516159;"><strong>Order date:</strong> ${escapeHtml(formatOrderDate(createdAt))}</div>
+    </div>
+
+    ${buildOrderItemsTable(orderProducts)}
+    <div style="margin-top:12px;font-size:16px;font-weight:700;color:${BRAND.green};text-align:right;">Total: £${Number(amount || 0).toFixed(2)}</div>
+
+    ${buildFulfilmentHtml(order, contactHtml)}
+
+    <p style="margin:24px 0 0 0;font-size:14px;line-height:1.7;color:#516159;">
+      Thank you for choosing Fodus Foods. We hope you enjoy every bite!
+    </p>
+  `;
+
+  return emailShell({
+    title: `Your order is ready for pickup · #${orderId}`,
+    preheader: `Your Fodus Foods order #${orderId} is ready for pickup`,
+    bodyHtml,
+  });
+};
+
 const buildDeliveredThankYouHtml = (order) => {
   const { orderId, reference, firstName, createdAt, orderProducts } = order;
+  const pickup = isPickupOrder(order);
   const firstItem = (orderProducts || [])
     .map((item) => item.product_order?.name || item.product?.name)
     .filter(Boolean)[0];
 
   const bodyHtml = `
     <div style="text-align:center;margin-bottom:8px;">
-      <div style="display:inline-block;background:${BRAND.cream};color:${BRAND.gold};border-radius:999px;padding:6px 14px;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;font-weight:700;">Delivered</div>
+      <div style="display:inline-block;background:${BRAND.cream};color:${BRAND.gold};border-radius:999px;padding:6px 14px;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;font-weight:700;">${pickup ? 'Completed' : 'Delivered'}</div>
     </div>
     <h1 style="margin:10px 0 8px 0;font-size:28px;line-height:1.25;color:${BRAND.green};text-align:center;">Thank you for patronising us</h1>
     <p style="margin:0 0 18px 0;font-size:15px;line-height:1.7;color:#516159;text-align:center;">
-      Hi ${escapeHtml(firstName || 'there')}, your order has been delivered. Thank you for supporting ${BRAND.name}.
+      Hi ${escapeHtml(firstName || 'there')}, your order ${pickup ? 'is complete' : 'has been delivered'}. Thank you for supporting ${BRAND.name}.
     </p>
 
     <div style="background:${BRAND.cream};border-radius:16px;padding:20px 18px;text-align:center;margin:0 0 20px 0;">
@@ -608,7 +660,7 @@ const buildDeliveredThankYouHtml = (order) => {
 
   return emailShell({
     title: `Thank you from ${BRAND.name}`,
-    preheader: `Thank you for ordering from Fodus Foods. Your order #${orderId} has been delivered.`,
+    preheader: `Thank you for ordering from Fodus Foods. Your order #${orderId} ${pickup ? 'is complete' : 'has been delivered'}.`,
     bodyHtml,
   });
 };
@@ -632,11 +684,12 @@ const sendCustomerStatusEmail = async ({ orderData, subject, html, logLabel }) =
 const sendOrderOutForDeliveryEmail = async (orderData) => {
   try {
     const order = normalizeOrder(orderData);
+    const pickup = isPickupOrder(order);
     await sendCustomerStatusEmail({
       orderData,
-      subject: `Your order is on its way! · #${order.orderId} · ${BRAND.name}`,
-      html: buildOutForDeliveryHtml(order),
-      logLabel: 'Out for delivery email',
+      subject: `${pickup ? 'Your order is ready for pickup!' : 'Your order is on its way!'} · #${order.orderId} · ${BRAND.name}`,
+      html: pickup ? buildReadyForPickupHtml(order) : buildOutForDeliveryHtml(order),
+      logLabel: pickup ? 'Ready for pickup email' : 'Out for delivery email',
     });
   } catch (error) {
     logger.error('Error sending out for delivery email:', error);

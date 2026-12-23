@@ -4,7 +4,16 @@ const { sequelize } = require('../config/database');
 
 const Order = sequelize.define('order', {
   amount: {
-    type: DataTypes.INTEGER,
+    type: DataTypes.DOUBLE,
+  },
+  fulfilmentMethod: {
+    type: DataTypes.STRING,
+    allowNull: false,
+    defaultValue: 'delivery',
+  },
+  deliveryFee: {
+    type: DataTypes.DOUBLE,
+    allowNull: true,
   },
   deliveryAddress: {
     type: DataTypes.STRING,

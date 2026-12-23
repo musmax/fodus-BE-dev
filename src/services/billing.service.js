@@ -22,6 +22,14 @@ const {
 const logger = require('../config/logger');
 const emailQueue = require('./emailQueue.service');
 const { Product } = require('../models/product.model');
+const {
+  PICKUP_AREA,
+  PICKUP_FEE_NOTE,
+  isPickupOrder,
+  getLineUnitPrice,
+  getLineName,
+  getOrderDeliveryFee,
+} = require('../utils/orderDetails');
 
 /**
  * @typedef {Object} PaymentObject
@@ -142,6 +150,8 @@ const calculateDeliveryFee = async (lines) => {
  */
 const initializeOrderTransaction = async (transactionBody) => {
   const { paymentMethod, paymentObjects, deliveryAddress, currentUser } = transactionBody;
+  const fulfilmentMethod = transactionBody.fulfilmentMethod === 'pickup' ? 'pickup' : 'delivery';
+  const isPickup = fulfilmentMethod === 'pickup';
   if (paymentMethod !== 'stripe') {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Orders must be paid online');
   }
@@ -177,13 +187,14 @@ const initializeOrderTransaction = async (transactionBody) => {
   const productTotalAmount = Number(
     lines.reduce((total, line) => total + line.unitPrice * line.quantity, 0).toFixed(2)
   );
-  const deliveryFee = await calculateDeliveryFee(lines);
+  const deliveryFee = isPickup ? 0 : await calculateDeliveryFee(lines);
   const orderTotalAmount = Number((productTotalAmount + deliveryFee).toFixed(2));
 
   if (paymentMethod === 'stripe') {
     const payment = await initializeStripeTransaction(orderTotalAmount, currentUser.email, {
       order_reference: orderReference,
       customer_name: `${currentUser.firstName || ''} ${currentUser.lastName || ''}`.trim(),
+      fulfilment_method: fulfilmentMethod,
       delivery_fee: String(deliveryFee),
       product_total: String(productTotalAmount),
     });
@@ -198,10 +209,12 @@ const initializeOrderTransaction = async (transactionBody) => {
       amount: orderTotalAmount,
       reference: orderReference,
       payment_intent_id: payment.data.payment_intent_id,
-      deliveryAddress,
-      townOrCity: currentUser.cityTown || currentUser.townOrCity,
-      postCode: currentUser.postCode,
-      state: currentUser.state,
+      fulfilmentMethod,
+      deliveryFee,
+      deliveryAddress: isPickup ? null : deliveryAddress,
+      townOrCity: isPickup ? null : currentUser.cityTown || currentUser.townOrCity,
+      postCode: isPickup ? null : currentUser.postCode,
+      state: isPickup ? null : currentUser.state,
       country: currentUser.country || 'United Kingdom',
       order_notes: currentUser.order_notes,
     });
@@ -211,7 +224,8 @@ const initializeOrderTransaction = async (transactionBody) => {
           orderId: order.id,
           productId: line.product.id,
           quantity: line.quantity,
-          variation: line.variation
+          variation: line.variation,
+          unitPrice: line.unitPrice,
         })
       })
     )
@@ -718,15 +732,20 @@ const ORDER_STATUS_LABELS = {
   delivered: 'Delivered',
 };
 
+const PICKUP_STATUS_LABELS = {
+  ...ORDER_STATUS_LABELS,
+  out_for_delivery: 'Ready for pickup',
+  delivered: 'Completed',
+};
+
 const resolvePublicOrderStatus = (order) => {
+  const labels = isPickupOrder(order) ? PICKUP_STATUS_LABELS : ORDER_STATUS_LABELS;
   const orderStatus = order.orderStatus || (order.isDelivered ? 'delivered' : 'pending');
-  if (ORDER_STATUS_LABELS[orderStatus]) {
-    return { key: orderStatus, label: ORDER_STATUS_LABELS[orderStatus] };
+  if (labels[orderStatus]) {
+    return { key: orderStatus, label: labels[orderStatus] };
   }
-  if (order.isDelivered) {
-    return { key: 'delivered', label: 'Delivered' };
-  }
-  return { key: 'pending', label: 'New order' };
+  const key = order.isDelivered ? 'delivered' : 'pending';
+  return { key, label: labels[key] };
 };
 
 /**
@@ -751,7 +770,7 @@ const trackOrderByReference = async (reference, email) => {
       include: [
         {
           association: 'product_order',
-          attributes: ['id', 'name', 'price', 'productImage'],
+          attributes: ['id', 'name', 'price', 'productImage', 'product_variation_prices'],
         },
       ],
     },
@@ -768,9 +787,9 @@ const trackOrderByReference = async (reference, email) => {
 
   const status = resolvePublicOrderStatus(order);
   const products = (order.order_product || []).map((item) => ({
-    name: item.product_order?.name || 'Product',
+    name: getLineName(item),
     quantity: item.quantity,
-    price: Number(item.product_order?.price || 0),
+    price: getLineUnitPrice(item),
     image: item.product_order?.productImage || null,
   }));
 
@@ -780,6 +799,10 @@ const trackOrderByReference = async (reference, email) => {
     status: status.key,
     statusLabel: status.label,
     amount: Number(order.amount || 0),
+    fulfilmentMethod: isPickupOrder(order) ? 'pickup' : 'delivery',
+    pickupArea: isPickupOrder(order) ? PICKUP_AREA : null,
+    pickupNote: isPickupOrder(order) ? PICKUP_FEE_NOTE : null,
+    deliveryFee: getOrderDeliveryFee(order, order.order_product),
     createdAt: order.createdAt,
     firstName: order.firstName,
     lastName: order.lastName,
@@ -876,8 +899,10 @@ const updateOrderStatus = async (id, orderStatus) => {
     throw new ApiError(
       httpStatus.BAD_REQUEST,
       previousStatus === 'delivered'
-        ? 'This order is already delivered and the status cannot be changed'
-        : 'Out for delivery cannot be reversed. You can only mark this order as delivered'
+        ? 'This order is already finished and the status cannot be changed'
+        : isPickupOrder(order)
+          ? 'Ready for pickup cannot be reversed. You can only mark this order as completed'
+          : 'Out for delivery cannot be reversed. You can only mark this order as delivered'
     );
   }
   await order.update({

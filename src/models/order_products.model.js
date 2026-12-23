@@ -10,6 +10,10 @@ const OrderProducts = sequelize.define('orderProducts', {
     type: DataTypes.STRING,
     allowNull: true,
   },
+  unitPrice: {
+    type: DataTypes.DOUBLE,
+    allowNull: true,
+  },
 });
 
 sequelizePaginate.paginate(OrderProducts);

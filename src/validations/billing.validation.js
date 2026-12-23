@@ -1,20 +1,42 @@
 const Joi = require('joi');
 
+const customerFields = {
+  firstName: Joi.string().required(),
+  lastName: Joi.string().required(),
+  email: Joi.string().email().required(),
+  phoneNumber: Joi.string().required(),
+  country: Joi.string(),
+  order_notes: Joi.string(),
+};
+
 const createOrder = {
   body: Joi.object().keys({
     paymentMethod: Joi.string().valid('stripe').required(),
-    deliveryAddress: Joi.string().required(),
+    fulfilmentMethod: Joi.string().valid('delivery', 'pickup'),
+    deliveryAddress: Joi.when('fulfilmentMethod', {
+      is: Joi.valid('pickup').required(),
+      then: Joi.string().allow('', null),
+      otherwise: Joi.string().required(),
+    }),
     deliveryFee: Joi.number().min(0),
-    currentUser: Joi.object().keys({
-      firstName: Joi.string().required(),
-      lastName: Joi.string().required(),
-      email: Joi.string().email().required(),
-      phoneNumber: Joi.string().required(),
-      cityTown: Joi.string().required(),
-      postCode: Joi.string().required(),
-      state: Joi.string(),
-      country: Joi.string(),
-      order_notes: Joi.string(),
+    currentUser: Joi.when('fulfilmentMethod', {
+      is: Joi.valid('pickup').required(),
+      then: Joi.object()
+        .keys({
+          ...customerFields,
+          cityTown: Joi.string().allow('', null),
+          postCode: Joi.string().allow('', null),
+          state: Joi.string().allow('', null),
+        })
+        .required(),
+      otherwise: Joi.object()
+        .keys({
+          ...customerFields,
+          cityTown: Joi.string().required(),
+          postCode: Joi.string().required(),
+          state: Joi.string(),
+        })
+        .required(),
     }),
     paymentObjects: Joi.array()
       .items(

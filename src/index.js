@@ -24,6 +24,37 @@ const ensureOrderProductVariationColumn = async () => {
   }
 };
 
+const ensureOrderPricingColumns = async () => {
+  const { DataTypes } = require('sequelize');
+  const queryInterface = sequelize.getQueryInterface();
+
+  const orders = await queryInterface.describeTable('orders');
+  if (!orders.fulfilmentMethod) {
+    await queryInterface.addColumn('orders', 'fulfilmentMethod', {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'delivery',
+    });
+  }
+  if (!orders.deliveryFee) {
+    await queryInterface.addColumn('orders', 'deliveryFee', { type: DataTypes.DOUBLE, allowNull: true });
+  }
+  // Whole-number columns were dropping the pence from order totals
+  if (/^int/i.test(orders.amount.type)) {
+    await queryInterface.changeColumn('orders', 'amount', { type: DataTypes.DOUBLE, allowNull: true });
+  }
+
+  const transactions = await queryInterface.describeTable('Transactions');
+  if (/^int/i.test(transactions.amount.type)) {
+    await queryInterface.changeColumn('Transactions', 'amount', { type: DataTypes.DOUBLE, allowNull: true });
+  }
+
+  const orderProducts = await queryInterface.describeTable('orderProducts');
+  if (!orderProducts.unitPrice) {
+    await queryInterface.addColumn('orderProducts', 'unitPrice', { type: DataTypes.DOUBLE, allowNull: true });
+  }
+};
+
 let server;
 
 try {
@@ -54,6 +85,7 @@ try {
       // logging: false,
     })
     .then(() => ensureOrderProductVariationColumn())
+    .then(() => ensureOrderPricingColumns())
     .then(() => {
       // Load dummy data
       if (config.env !== 'test') {

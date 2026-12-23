@@ -4,7 +4,7 @@ const { sequelize } = require('../config/database');
 
 const Transaction = sequelize.define('Transaction', {
   amount: {
-    type: DataTypes.INTEGER,
+    type: DataTypes.DOUBLE,
     trim: true,
   },
   status: {
